@@ -1,40 +1,69 @@
-// The film. One file to start: a timeline object T (every scene and sound reads its frames from it), one
-// component per section, and the film that places them. Split into files once it grows.
-// Write BEATS.md first: the five-line story, the concept, the devices, one row per beat. Take turns, type moves and
-// product UI from the motion library (references/library.md) and adapt them; hand-build only what it lacks.
-// The ground is flat by default: a flat clean colour or a bold designed scene; a picture only when the user gave it or
-// it is the product's content. Frame 0 is never empty and already moving: the first words start before frame 0.
+// The finished film: the 3D picture (rendered by scripts/render.mjs), the title, the captions and the mix.
 import React from 'react';
-import { AbsoluteFill, useCurrentFrame } from 'remotion';
-import { creep, fonts, Ground, Words } from '../../kit';
+import { AbsoluteFill, Audio, OffthreadVideo, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { fonts } from '../../kit';
+import { CAPTIONS } from './captions';
+import { CUTS } from './timeline';
 
-const T = {
-  open: 0,
-  end: 90,
-} as const;
+export const duration = 2364;
+export const JOINS = CUTS.map((s) => ({ at: Math.round(s * 30), len: 1 }));
+const INK = '#fff6e6';
+const shade = '0 2px 3px rgba(8,14,26,.55), 0 0 22px rgba(8,14,26,.62), 0 0 60px rgba(8,14,26,.42)';
+const ease = (p: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, p)), 3);
 
-// Every join as the first frame of its move and how long the move runs (`{ at: T.turn, len: 14 }`): `frames.mjs joins`
-// exports every frame of it at real size, from 2 frames before to 4 after. A bare frame gives only the 9 round it.
-// Name the lockup's first frame in T as `lockup` (or export LOCKUP): `frames.mjs check` measures the ending from it.
-export const JOINS: ({ at: number; len: number } | number)[] = [];
-
-const Open: React.FC = () => {
-  const f = useCurrentFrame();
-  const push = 1 + 0.02 * creep(f, T.open, T.end);
+const Title: React.FC = () => {
+  const t = useCurrentFrame() / 30;
+  if (t >= 3.55) return null;
+  const lines: [string, number, number][] = [
+    ['Ce que ressent ton partenaire', 70, 660],
+    ['quand tu passes moins de temps avec lui', 48, 560],
+  ];
   return (
-    <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center', transform: `scale(${push})` }}>
-      <div style={{ fontFamily: fonts.inter, fontWeight: 520, fontSize: 180, letterSpacing: '-0.025em', color: '#111' }}>
-        <Words text="Replace me" start={-8} arrive="rise" style={{ color: '#111' }} />
-      </div>
-    </AbsoluteFill>
+    <div style={{ position: 'absolute', left: 0, right: 0, top: 212, textAlign: 'center', fontFamily: fonts.inter, letterSpacing: '-0.022em', color: INK, textShadow: shade }}>
+      {lines.map(([l, size, weight], i) => {
+        const p = ease((t + 0.34 - i * 0.12) / 0.36);
+        return (
+          <div key={l} style={{ overflow: 'hidden', fontSize: size, fontWeight: weight, lineHeight: 1.3 }}>
+            <div style={{ transform: `translateY(${(1 - p) * 70}px)` }}>{l}</div>
+          </div>
+        );
+      })}
+    </div>
   );
 };
 
-export const Film: React.FC = () => (
-  <AbsoluteFill>
-    <Ground color="#F4F5F7" />
-    <Open />
-  </AbsoluteFill>
-);
+const Captions: React.FC = () => {
+  const t = useCurrentFrame() / 30;
+  const c = CAPTIONS.find((x) => t >= x.from - 0.04 && t < x.to);
+  if (!c) return null;
+  const last = c === CAPTIONS[CAPTIONS.length - 1];
+  return (
+    <div style={{ position: 'absolute', left: 80, right: 80, top: 1440, transform: 'translateY(-50%)', textAlign: 'center', fontFamily: fonts.inter, fontWeight: 640, fontSize: last ? 88 : 63, lineHeight: 1.2, letterSpacing: '-0.018em', color: INK, textShadow: shade }}>
+      {c.lines.map((l, i) => (
+        <div key={i} style={{ whiteSpace: 'nowrap' }}>
+          {l.map((w, k) => {
+            const p = ease((t - w.t + 0.05) / 0.12);
+            return (
+              <React.Fragment key={k}>
+                <span style={{ display: 'inline-block', opacity: p, transform: `translateY(${(1 - p) * 9}px)` }}>{w.w}</span>
+                {k < l.length - 1 ? ' ' : ''}
+              </React.Fragment>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+};
 
-export const duration = T.end;
+export const Film: React.FC<{ sound?: boolean }> = ({ sound = true }) => {
+  const { width } = useVideoConfig();
+  return (
+    <AbsoluteFill style={{ backgroundColor: '#16283a' }}>
+      <OffthreadVideo src={staticFile('picture.mp4')} muted style={{ width, height: '100%' }} />
+      <Title />
+      <Captions />
+      {sound ? <Audio src={staticFile('audio/mix.wav')} /> : null}
+    </AbsoluteFill>
+  );
+};

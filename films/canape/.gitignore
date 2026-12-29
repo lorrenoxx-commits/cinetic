@@ -1,3 +1,8 @@
 apercus/
 node_modules/
 out/
+# the voice, the music and the rendered picture stay out of the repository
+public/audio/
+public/music/
+public/sfx/
+public/picture.mp4

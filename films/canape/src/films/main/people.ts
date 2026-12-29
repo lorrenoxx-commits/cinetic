@@ -1,21 +1,8 @@
 // The two people: rounded clay figures posed by a few plain numbers.
 import * as THREE from 'three';
+import { clay, lit } from './clay';
 
-export const cloth = (color: string, o: { rough?: number; fuzz?: number; weave?: number } = {}) => {
-  const m = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.86, metalness: 0 });
-  const fuzz = o.fuzz ?? 0.32;
-  const weave = o.weave ?? 0;
-  m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
-    s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nfloat hh(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }\nfloat nn(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(hh(i), hh(i + vec3(1,0,0)), f.x), mix(hh(i + vec3(0,1,0)), hh(i + vec3(1,1,0)), f.x), f.y), mix(mix(hh(i + vec3(0,0,1)), hh(i + vec3(1,0,1)), f.x), mix(hh(i + vec3(0,1,1)), hh(i + vec3(1,1,1)), f.x), f.y), f.z); }')
-      .replace('#include <color_fragment>', `#include <color_fragment>\n float nz = nn(vObj * 90.0) * 0.6 + nn(vObj * 34.0) * 0.4; diffuseColor.rgb *= 1.0 + ${weave.toFixed(3)} * (nz - 0.5);`)
-      // cloth catches light at grazing angles
-      .replace('#include <opaque_fragment>', `float rim = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 3.0); outgoingLight += rim * ${fuzz.toFixed(3)} * (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) * 1.6;\n#include <opaque_fragment>`);
-  };
-  m.customProgramCacheKey = () => `cloth${fuzz}-${weave}`;
-  return m;
-};
+export const cloth = clay;
 
 /** A tapered rounded limb through points, rebuilt in place each frame. */
 export const makeLimb = (mat: THREE.Material, r0: number, r1: number, rings = 22, sides = 16) => {
@@ -101,6 +88,7 @@ export type Pose = {
   footR?: [number, number, number];
   lid?: number; // 0 open, 1 closed
   smile?: number; // -1 sad, 1 happy
+  talk?: number; // 0 closed, 1 wide open
   brow?: number; // + worried
   gaze?: [number, number];
   ghost?: number;
@@ -115,9 +103,8 @@ export const makePerson = (o: { skin: string; hair: string; top: string; legs: s
   const skin = cloth(o.skin, { rough: 0.62, fuzz: 0.22 });
   const top = cloth(o.top, { fuzz: 0.5, weave: 0.22 });
   const legs = cloth(o.legs, { fuzz: 0.4, weave: 0.14 });
-  const hairM = cloth(o.hair, { rough: 0.55, fuzz: 0.35 });
-  const mats = [skin, top, legs, hairM];
-  const mk = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D) => {
+  const hairM = cloth(o.hair, { rough: 0.72, fuzz: 0.4, spec: 0.55 });
+    const mk = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D) => {
     const x = new THREE.Mesh(g, m);
     x.castShadow = x.receiveShadow = true;
     p.add(x);
@@ -137,16 +124,16 @@ export const makePerson = (o: { skin: string; hair: string; top: string; legs: s
   const sk = mk(new THREE.SphereGeometry(HR, 56, 40), skin, head);
   sk.position.y = HY;
   sk.scale.set(1.02, 0.97, 0.97);
-  const hg = new THREE.SphereGeometry(1, 120, 90);
+  const hg = new THREE.SphereGeometry(1, 180, 150);
   {
     const p = hg.attributes.position;
     const v = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i).normalize();
       const b = o.style === 'court' ? v.y * 0.92 - v.z * 0.74 + 0.23 + 0.16 * v.x : v.y * 0.5 - v.z * 0.92 + 0.36 - 0.1 * v.x * Math.max(0, v.z);
-      const lock = 0.006 * Math.sin(Math.atan2(v.x, v.y + 0.4) * 9 + v.z * 3) * smooth(0, 0.4, b);
+      const lock = 0.006 * smooth(0.12, 0.5, Math.hypot(v.x, v.y + 0.4)) * smooth(-0.75, 0.1, v.z) * Math.sin(Math.atan2(v.x, v.y + 0.4) * 9 + v.z * 3) * smooth(0, 0.4, b);
       const full = o.style === 'court' ? 0.232 + 0.02 * smooth(0.5, 1, v.y) : 0.236 + 0.022 * smooth(0.2, -0.6, v.y);
-      v.multiplyScalar(0.19 + (full + lock - 0.19) * smooth(-0.02, 0.085, b));
+      v.multiplyScalar(0.19 + (full + lock - 0.19) * smooth(-0.03, 0.11, b));
       p.setXYZ(i, v.x, v.y, v.z);
     }
     hg.computeVertexNormals();
@@ -169,9 +156,9 @@ export const makePerson = (o: { skin: string; hair: string; top: string; legs: s
     tie.rotation.x = Math.PI / 2 - 0.4;
   }
   const on = (yaw: number, pitch: number, r = HR * 0.985) => new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch) * r * 1.02, HY + Math.sin(pitch) * r * 0.97, Math.cos(yaw) * Math.cos(pitch) * r * 0.97);
-  const dark = new THREE.MeshStandardMaterial({ color: '#1d1512', roughness: 0.25 });
-  const white = new THREE.MeshBasicMaterial({ color: '#ffffff' });
-  const blushM = new THREE.MeshStandardMaterial({ color: '#e2604a', roughness: 0.9, transparent: true, opacity: 0.3, depthWrite: false });
+  const dark = clay('#1d1512', { rough: 0.3, fuzz: 0 });
+  const white = lit('#ffffff', 1);
+  const blushM = clay('#e2604a', { rough: 0.9, alpha: 0.3 });
   const eyes = [-1, 1].map((s) => {
     const g = new THREE.Group();
     const yaw = 0.37 * s;
@@ -196,8 +183,11 @@ export const makePerson = (o: { skin: string; hair: string; top: string; legs: s
     head.add(l.mesh);
     return l;
   });
-  const mouth = makeLimb(new THREE.MeshStandardMaterial({ color: '#7a2f28', roughness: 0.6 }), 0.0062, 0.0062, 16, 10);
+  const mouth = makeLimb(clay('#7a2f28', { rough: 0.8 }), 0.0062, 0.0062, 16, 10);
   head.add(mouth.mesh);
+  const open = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), clay('#5a1d1a', { rough: 0.8, fuzz: 0 }));
+  const tongue = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), clay('#d1665a', { rough: 0.8, fuzz: 0 }));
+  head.add(open, tongue);
   const nose = mk(new THREE.SphereGeometry(0.019, 20, 16), skin, head);
   nose.position.copy(on(0, -0.17, HR * 1.0));
   const ears = [-1, 1].map((s) => {
@@ -254,7 +244,9 @@ export const makePerson = (o: { skin: string; hair: string; top: string; legs: s
       e.g.rotation.y = e.yaw + g[0] * 0.13;
       e.e.scale.y = 0.031 * (1 - 0.86 * lid);
       e.e.position.y = -0.008 * lid;
-      e.w.visible = lid < 0.55;
+      e.w.visible = lid < 0.5;
+      e.w.scale.set(1, 1 - 1.1 * Math.max(0, lid), 1);
+      e.w.position.y = 0.012 * (1 - 1.3 * Math.max(0, lid)) - 0.004 * lid;
       const br = p.brow ?? 0;
       const c = e.yaw;
       const y0 = 0.245 + 0.05 * Math.max(0, br);
@@ -264,6 +256,18 @@ export const makePerson = (o: { skin: string; hair: string; top: string; legs: s
     const mw = 0.15 + 0.05 * Math.max(0, sm);
     const my = -0.4;
     mouth.place([on(-mw, my + 0.075 * sm, HR * 1.0), on(-mw * 0.5, my - 0.012 * sm, HR * 1.004), on(0, my - 0.03 * sm, HR * 1.006), on(mw * 0.5, my - 0.012 * sm, HR * 1.004), on(mw, my + 0.075 * sm, HR * 1.0)]);
+    const tk = Math.max(0, Math.min(1, p.talk ?? 0));
+    open.visible = tongue.visible = tk > 0.04;
+    mouth.mesh.visible = !open.visible;
+    if (open.visible) {
+      const o = on(0, my - 0.02, HR * 0.985);
+      open.position.copy(o);
+      open.rotation.x = 0.4;
+      open.scale.set(0.03 + 0.008 * sm, 0.007 + 0.024 * tk, 0.014);
+      tongue.position.copy(o).add(new THREE.Vector3(0, -0.012 * tk, 0.004));
+      tongue.rotation.x = 0.4;
+      tongue.scale.set(0.018, 0.0085 * tk, 0.0115);
+    }
   };
-  return { root, pose, mats };
+  return { root, pose };
 };
