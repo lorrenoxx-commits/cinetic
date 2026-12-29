@@ -317,7 +317,7 @@ export const stateAt = (T: number): State => {
     const d = t - 61.62;
     const land = d > 0 ? 0.012 * Math.exp(-16 * d) * Math.abs(Math.sin(26 * d)) : 0;
     const at0: V3 = [mix(-5.0, -5.17, p), mix(0.8, 0.5225, p) + land, mix(0.24, 0.13, p)];
-    s = { ...s, windowX: -4.75, lamp: 1.2, key: 0.95, sky: 1.0, dome: 0.75, phone: { at: at0, rot: [mix(-0.55, Math.PI / 2, at(t, 60.98, 0.6)), mix(-0.5, -0.35, p), 0], light: 1.1 * (1 - at(t, 61.12, 0.5)) }, cam: path(t, [[60.6, { from: [-5.62, 1.12, 1.28], to: [-5.16, 0.58, 0.06], fov: 33, aperture: 0.02 }], [63.2, { from: [-5.45, 1.02, 1.12], to: [-5.16, 0.56, 0.08], fov: 33, aperture: 0.02 }, glide]]) };
+    s = { ...s, windowX: -4.75, lamp: 1.2, key: 1.35, sky: 1.0, dome: 1.0, phone: { at: at0, rot: [mix(-0.55, Math.PI / 2, at(t, 60.98, 0.6)), mix(-0.5, -0.35, p), 0], light: 1.1 * (1 - at(t, 61.12, 0.5)) }, cam: path(t, [[60.6, { from: [-5.62, 1.12, 1.28], to: [-5.16, 0.58, 0.06], fov: 33, aperture: 0.02 }], [63.2, { from: [-5.45, 1.02, 1.12], to: [-5.16, 0.56, 0.08], fov: 33, aperture: 0.02 }, glide]]) };
     const hp = 1 - at(t, 61.95, 0.55);
     s.you.turn = -0.35;
     s.you.lean = -0.2 * hp;

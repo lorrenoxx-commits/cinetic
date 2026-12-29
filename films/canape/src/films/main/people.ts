@@ -1,4 +1,4 @@
-// The two people: rounded clay figures posed by a few plain numbers.
+// The two people: rounded, varnished toy figures posed by a few plain numbers.
 import * as THREE from 'three';
 import { clay, lit } from './clay';
 
@@ -100,10 +100,10 @@ export const makePerson = (o: { skin: string; hair: string; top: string; legs: s
   const head = new THREE.Group();
   root.add(torso);
   torso.add(head);
-  const skin = cloth(o.skin, { rough: 0.62, fuzz: 0.22 });
-  const top = cloth(o.top, { fuzz: 0.5, weave: 0.22 });
-  const legs = cloth(o.legs, { fuzz: 0.4, weave: 0.14 });
-  const hairM = cloth(o.hair, { rough: 0.72, fuzz: 0.4, spec: 0.55 });
+  const skin = cloth(o.skin, { rough: 0.46, coat: 0.7, blur: 0.22, skin: 1 });
+  const top = cloth(o.top, { rough: 0.5, coat: 0.5, blur: 0.42 });
+  const legs = cloth(o.legs, { rough: 0.5, coat: 0.45, blur: 0.42 });
+  const hairM = cloth(o.hair, { rough: 0.36, coat: 1, blur: 0.12 });
     const mk = (g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Object3D) => {
     const x = new THREE.Mesh(g, m);
     x.castShadow = x.receiveShadow = true;
@@ -111,27 +111,30 @@ export const makePerson = (o: { skin: string; hair: string; top: string; legs: s
     return x;
   };
   const prof = new THREE.CatmullRomCurve3([[0, 0], [0.13, 0.0], [0.2, 0.05], [0.207, 0.14], [0.186, 0.27], [0.15, 0.39], [0.1, 0.475], [0.06, 0.505], [0, 0.51]].map(([a, b]) => new THREE.Vector3(a, b, 0)));
-  const body = mk(new THREE.LatheGeometry(prof.getPoints(60).map((p) => new THREE.Vector2(Math.max(0, p.x), p.y)), 48), top, torso);
+  const body = mk(new THREE.LatheGeometry(prof.getPoints(60).map((p) => new THREE.Vector2(Math.max(0, p.x), p.y)), 80), top, torso);
   body.scale.z = 0.84;
   // a soft roll collar
-  const collar = mk(new THREE.TorusGeometry(0.083, 0.03, 16, 40), top, torso);
+  const collar = mk(new THREE.TorusGeometry(0.083, 0.03, 22, 60), top, torso);
   collar.rotation.x = Math.PI / 2;
   collar.position.y = 0.492;
   collar.scale.set(1, 0.92, 1);
   head.position.y = 0.5;
   const HR = 0.212;
   const HY = 0.192;
-  const sk = mk(new THREE.SphereGeometry(HR, 56, 40), skin, head);
+  const sk = mk(new THREE.SphereGeometry(HR, 80, 56), skin, head);
   sk.position.y = HY;
   sk.scale.set(1.02, 0.97, 0.97);
-  const hg = new THREE.SphereGeometry(1, 180, 150);
+  // the rows of this sphere run along the hairline, so the line itself is perfectly even
+  const hg = new THREE.SphereGeometry(1, 128, 120);
   {
+    const axis = (o.style === 'court' ? new THREE.Vector3(0.16, 0.92, -0.74) : new THREE.Vector3(0, 0.5, -0.92)).normalize();
+    hg.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis));
     const p = hg.attributes.position;
     const v = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i).normalize();
       const b = o.style === 'court' ? v.y * 0.92 - v.z * 0.74 + 0.23 + 0.16 * v.x : v.y * 0.5 - v.z * 0.92 + 0.36 - 0.1 * v.x * Math.max(0, v.z);
-      const lock = 0.006 * smooth(0.12, 0.5, Math.hypot(v.x, v.y + 0.4)) * smooth(-0.75, 0.1, v.z) * Math.sin(Math.atan2(v.x, v.y + 0.4) * 9 + v.z * 3) * smooth(0, 0.4, b);
+      const lock = 0.0026 * smooth(0.12, 0.5, Math.hypot(v.x, v.y + 0.4)) * smooth(-0.75, 0.1, v.z) * Math.sin(Math.atan2(v.x, v.y + 0.4) * 9 + v.z * 3) * smooth(0, 0.4, b);
       const full = o.style === 'court' ? 0.232 + 0.02 * smooth(0.5, 1, v.y) : 0.236 + 0.022 * smooth(0.2, -0.6, v.y);
       v.multiplyScalar(0.19 + (full + lock - 0.19) * smooth(-0.03, 0.11, b));
       p.setXYZ(i, v.x, v.y, v.z);
@@ -156,9 +159,9 @@ export const makePerson = (o: { skin: string; hair: string; top: string; legs: s
     tie.rotation.x = Math.PI / 2 - 0.4;
   }
   const on = (yaw: number, pitch: number, r = HR * 0.985) => new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch) * r * 1.02, HY + Math.sin(pitch) * r * 0.97, Math.cos(yaw) * Math.cos(pitch) * r * 0.97);
-  const dark = clay('#1d1512', { rough: 0.3, fuzz: 0 });
+  const dark = clay('#120d0c', { rough: 0.2, coat: 1, blur: 0.02 });
   const white = lit('#ffffff', 1);
-  const blushM = clay('#e2604a', { rough: 0.9, alpha: 0.3 });
+  const blushM = clay('#e2604a', { coat: 0, alpha: 0.3 });
   const eyes = [-1, 1].map((s) => {
     const g = new THREE.Group();
     const yaw = 0.37 * s;
@@ -183,10 +186,10 @@ export const makePerson = (o: { skin: string; hair: string; top: string; legs: s
     head.add(l.mesh);
     return l;
   });
-  const mouth = makeLimb(clay('#7a2f28', { rough: 0.8 }), 0.0062, 0.0062, 16, 10);
+  const mouth = makeLimb(clay('#7a2f28', { coat: 0.3 }), 0.0062, 0.0062, 16, 10);
   head.add(mouth.mesh);
-  const open = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), clay('#5a1d1a', { rough: 0.8, fuzz: 0 }));
-  const tongue = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), clay('#d1665a', { rough: 0.8, fuzz: 0 }));
+  const open = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), clay('#5a1d1a', { coat: 0.5 }));
+  const tongue = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), clay('#d1665a', { coat: 0.5 }));
   head.add(open, tongue);
   const nose = mk(new THREE.SphereGeometry(0.019, 20, 16), skin, head);
   nose.position.copy(on(0, -0.17, HR * 1.0));
@@ -198,15 +201,15 @@ export const makePerson = (o: { skin: string; hair: string; top: string; legs: s
   });
   ears.forEach((e) => (e.visible = o.style === 'court'));
   const arms = [1, -1].map((s) => {
-    const l = makeLimb(top, 0.064, 0.05);
-    const h = new THREE.Mesh(new THREE.SphereGeometry(0.052, 28, 20), skin);
+    const l = makeLimb(top, 0.064, 0.05, 26, 28);
+    const h = new THREE.Mesh(new THREE.SphereGeometry(0.052, 40, 28), skin);
     h.castShadow = h.receiveShadow = true;
     root.add(l.mesh, h);
     return { l, h, s };
   });
   const lg = [1, -1].map((s) => {
-    const l = makeLimb(legs, 0.086, 0.06, 28, 18);
-    const f = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), cloth(o.sock, { fuzz: 0.4, weave: 0.2 }));
+    const l = makeLimb(legs, 0.086, 0.06, 32, 30);
+    const f = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), cloth(o.sock, { rough: 0.4, coat: 0.85, blur: 0.18 }));
     f.scale.set(0.062, 0.05, 0.108);
     f.castShadow = f.receiveShadow = true;
     root.add(l.mesh, f);

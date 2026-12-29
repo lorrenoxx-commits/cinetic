@@ -1,12 +1,13 @@
 // The living room: a sofa that can stretch, a lamp, a window, a few objects that tell the story, and the two people.
 // Posed by one plain state object; drawn by the accumulation renderer.
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { clay, L, lit, shine } from './clay';
 import { CAST, halton, makeStage, type Grade } from './engine';
 import { makePerson, type Pose } from './people';
 
-export const PAL = { wall: '#5b8598', sofa: '#cf5a33', cream: '#f3e3c8', navy: '#2d4a73', wood: '#7a4a2e', lamp: '#ffb765' };
+export const PAL = { wall: '#5a93ac', sofa: '#e2562c', cream: '#fbeed6', navy: '#2f5c9e', wood: '#94592f', lamp: '#ffb765' };
 export const SEAT = 0.47;
 export type V3 = [number, number, number];
 export type State = {
@@ -65,6 +66,70 @@ const stretchy = (w: number, h: number, d: number, r: number, mat: THREE.Materia
     },
   };
 };
+/** A plump box: rounded edges and faces that swell a little, so that the varnish always has a curve to run along. */
+const plump = (w: number, h: number, d: number, r: number, swell: number, mat: THREE.Material) => {
+  const K = 5; // steps in a rounded edge
+  const N = [10, 8, 6];
+  const half = [w / 2, h / 2, d / 2];
+  let g: THREE.BufferGeometry = new THREE.BoxGeometry(2, 2, 2, N[0] + 2 * K, N[1] + 2 * K, N[2] + 2 * K);
+  g.deleteAttribute('uv');
+  g.deleteAttribute('normal');
+  g = mergeVertices(g, 1e-5);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  // for every point: where it sits on the flat part (-1..1), how far into the rounded edge (-1..1), which face it is on
+  const n = p.count;
+  const flat = new Float32Array(n * 3);
+  const edge = new Float32Array(n * 3);
+  const face = new Int8Array(n);
+  for (let i = 0; i < n; i++) {
+    for (let a = 0; a < 3; a++) {
+      const t = p.getComponent(i, a);
+      const k = ((t + 1) / 2) * (N[a] + 2 * K);
+      flat[i * 3 + a] = Math.min(1, Math.max(-1, ((k - K) / N[a]) * 2 - 1));
+      edge[i * 3 + a] = k < K ? k / K - 1 : k > K + N[a] ? (k - K - N[a]) / K : 0;
+      if (Math.abs(t) > 1 - 1e-6) face[i] = a;
+    }
+  }
+  const m = new THREE.Mesh(g, mat);
+  m.layers.enable(CAST);
+  m.frustumCulled = false;
+  let last = NaN;
+  const set = (nw: number) => {
+    if (nw === last) return;
+    last = nw;
+    const H = [nw / 2 - r, half[1] - r, half[2] - r];
+    // how much each face swells: a narrow side stays almost flat
+    const S = [0, 1, 2].map((f) => Math.min(swell, ...[0, 1, 2].filter((a) => a !== f).map((a) => 0.34 * H[a])));
+    const q = [0, 0, 0];
+    for (let i = 0; i < n; i++) {
+      const f = face[i];
+      const o = i * 3;
+      let up = S[f];
+      for (let a = 0; a < 3; a++) {
+        const c = flat[o + a];
+        const e = edge[o + a];
+        if (a === f) {
+          q[a] = Math.sign(e || c);
+          continue;
+        }
+        const b = 3 - a - f;
+        const cb = flat[o + b];
+        // a swollen face leans outward toward its border, and the rounded edge takes over at that same lean: no crease
+        const slope = ((2 * S[f]) / H[a]) * (1 - cb * cb);
+        const lean = Math.atan(slope);
+        q[a] = e ? Math.tan(Math.sign(e) * (lean + (Math.PI / 4 - lean) * Math.abs(e))) : slope * c;
+        up *= 1 - c * c;
+      }
+      const l = r / Math.hypot(q[0], q[1], q[2]);
+      for (let a = 0; a < 3; a++) q[a] = flat[o + a] * H[a] + q[a] * l + (a === f ? Math.sign(q[a]) * up : 0);
+      p.setXYZ(i, q[0], q[1], q[2]);
+    }
+    p.needsUpdate = true;
+    g.computeVertexNormals();
+  };
+  set(w);
+  return { m, set };
+};
 const v3 = (c: THREE.ColorRepresentation, k = 1) => {
   const x = new THREE.Color(c);
   return new THREE.Vector3(x.r * k, x.g * k, x.b * k);
@@ -81,38 +146,39 @@ export const buildWorld = (r: THREE.WebGLRenderer) => {
   };
   const rb = (w: number, h: number, d: number, k: number, s = 5) => new RoundedBoxGeometry(w, h, d, s, k);
   const M = {
-    wall: clay(PAL.wall, { fuzz: 0, weave: 0.035 }),
-    sofa: clay(PAL.sofa, { fuzz: 0.42, weave: 0.16 }),
-    cream: clay(PAL.cream, { fuzz: 0.2, weave: 0.1 }),
-    wood: clay(PAL.wood, { rough: 0.55, fuzz: 0.1, weave: 0.1 }),
-    trim: clay('#e9ddc9', { rough: 0.72, fuzz: 0.1 }),
-    rug: clay('#e8d3b2', { fuzz: 0.3, weave: 0.4 }),
-    rug2: clay('#d9a05b', { fuzz: 0.3, weave: 0.3 }),
-    brass: clay('#c79345', { rough: 0.42, metal: 0.45, fuzz: 0.2 }),
-    dark: clay('#17171c', { rough: 0.42, fuzz: 0.1 }),
+    wall: clay(PAL.wall, { coat: 0 }),
+    sofa: clay(PAL.sofa, { rough: 0.34, coat: 0.68, blur: 0.12 }),
+    cream: clay(PAL.cream, { rough: 0.4, coat: 0.8, blur: 0.22 }),
+    wood: clay(PAL.wood, { rough: 0.3, coat: 1, blur: 0.08 }),
+    trim: clay('#efe5d4', { rough: 0.35, coat: 0.9, blur: 0.12 }),
+    rug: clay('#ecdcc0', { rough: 0.6, coat: 0.25, blur: 0.8 }),
+    rug2: clay('#e0a258', { rough: 0.6, coat: 0.25, blur: 0.8 }),
+    brass: clay('#d9a24c', { rough: 0.28, metal: 0.6, coat: 1, blur: 0.06 }),
+    dark: clay('#17171c', { rough: 0.25, coat: 1, blur: 0.05 }),
   };
   const boards = canvasTex(1024, 1024, (g) => {
-    const cols = ['#a9764f', '#a37049', '#b07d55', '#a67350', '#9f6d47'];
+    // eight rows of two boards; every joint and every shade closes on itself where the picture repeats
+    const cols = ['#b98055', '#b2794e', '#c08860', '#ad7449', '#b77d52'];
     for (let j = 0; j < 8; j++) {
-      const off = (j * 397) % 1024;
-      for (let k = -1; k < 2; k++) {
-        g.fillStyle = cols[(j * 3 + k + 5) % 5];
-        g.fillRect(off + k * 1024 - 512, j * 128, 1024, 128);
-        g.fillStyle = 'rgba(60,30,14,.5)';
-        g.fillRect(off + k * 1024 - 512, j * 128, 3, 128);
+      const off = (j * 397) % 512;
+      for (let k = -1; k < 3; k++) {
+        g.fillStyle = cols[(j * 3 + ((k + 2) % 2) * 2) % 5];
+        g.fillRect(off + k * 512, j * 128, 512, 128);
+        g.fillStyle = 'rgba(70,34,16,.55)';
+        g.fillRect(off + k * 512, j * 128, 3, 128);
       }
-      g.fillStyle = 'rgba(60,30,14,.45)';
+      g.fillStyle = 'rgba(70,34,16,.5)';
       g.fillRect(0, j * 128, 1024, 3);
     }
   });
   boards.wrapS = boards.wrapT = THREE.RepeatWrapping;
-  const floor = mk(new THREE.PlaneGeometry(400, 48), clay('#ffffff', { map: boards, rep: [200, 24], rough: 0.6, fuzz: 0 }), scene, false);
+  const floor = mk(new THREE.PlaneGeometry(400, 48), clay('#ffffff', { map: boards, rep: [200, 24], rough: 0.34, spec: 0.12, coat: 1, mirror: true }), scene, false);
   floor.rotation.x = -Math.PI / 2;
   const WZ = -0.86;
   mk(new THREE.PlaneGeometry(400, 40), M.wall, scene, false).position.set(0, 20, WZ);
   mk(new THREE.BoxGeometry(400, 0.13, 0.035), M.trim, scene).position.set(0, 0.065, WZ + 0.017);
 
-  const side = mk(new THREE.PlaneGeometry(24, 40), clay('#6f9bae', { fuzz: 0, weave: 0.035, glow: '#2c5063', glowK: 0.42 }), scene, false);
+  const side = mk(new THREE.PlaneGeometry(24, 40), clay('#6ea5bb', { coat: 0, glow: '#2c5063', glowK: 0.42 }), scene, false);
   side.rotation.y = Math.PI / 2;
   const sideSkirt = mk(new THREE.BoxGeometry(0.035, 0.13, 24), M.trim, scene);
 
@@ -125,24 +191,26 @@ export const buildWorld = (r: THREE.WebGLRenderer) => {
   // sofa
   const sofa = new THREE.Group();
   scene.add(sofa);
-  const base = stretchy(2, 0.22, 0.88, 0.06, M.sofa);
+  const base = plump(2, 0.22, 0.88, 0.07, 0.008, M.sofa);
   base.m.position.set(0, 0.22, 0);
-  const back = stretchy(2, 0.62, 0.26, 0.12, M.sofa);
+  const back = plump(2, 0.62, 0.26, 0.12, 0.012, M.sofa);
   back.m.position.set(0, 0.66, -0.36);
   back.m.rotation.x = -0.1;
-  const seats = [0, 1].map(() => stretchy(1, 0.17, 0.72, 0.075, M.sofa));
-  const pads = [0, 1].map(() => stretchy(1, 0.42, 0.18, 0.088, M.sofa));
+  const seats = [0, 1].map(() => plump(1, 0.17, 0.72, 0.078, 0.02, M.sofa));
+  const pads = [0, 1].map(() => plump(1, 0.42, 0.18, 0.086, 0.03, M.sofa));
   sofa.add(base.m, back.m, ...seats.map((s) => s.m), ...pads.map((s) => s.m));
-  const armsG = [-1, 1].map(() => mk(rb(0.24, 0.5, 0.9, 0.11, 6), M.sofa, sofa));
+  const armsG = [-1, 1].map(() => plump(0.24, 0.5, 0.9, 0.115, 0.014, M.sofa).m);
+  sofa.add(...armsG);
   const feet = [0, 1, 2, 3].map(() => mk(new THREE.CylinderGeometry(0.028, 0.018, 0.13, 20), M.wood, sofa));
-  const cushion = mk(rb(0.36, 0.36, 0.14, 0.068, 6), M.cream, sofa);
+  const cushion = plump(0.36, 0.36, 0.13, 0.058, 0.045, M.cream).m;
+  sofa.add(cushion);
 
   // floor lamp
   const lamp = new THREE.Group();
   scene.add(lamp);
   mk(new THREE.CylinderGeometry(0.15, 0.16, 0.025, 40), M.brass, lamp).position.y = 0.0125;
   mk(new THREE.CylinderGeometry(0.011, 0.011, 1.55, 16), M.brass, lamp).position.y = 0.78;
-  const shadeM = clay('#ffe2b4', { fuzz: 0, side: THREE.DoubleSide });
+  const shadeM = clay('#ffe2b4', { coat: 0.25, blur: 0.5, side: THREE.DoubleSide });
   const shade = mk(new THREE.CylinderGeometry(0.13, 0.24, 0.29, 48, 1, true), shadeM, lamp, false);
   shade.position.y = 1.6;
   const bulbM = lit('#fff0cf');
@@ -156,11 +224,11 @@ export const buildWorld = (r: THREE.WebGLRenderer) => {
   mk(new THREE.CylinderGeometry(0.13, 0.14, 0.02, 40), M.wood, table).position.y = 0.01;
   const makeMug = (c: string) => {
     const g = new THREE.Group();
-    const m = clay(c, { rough: 0.45, fuzz: 0.1 });
+    const m = clay(c, { rough: 0.25, coat: 1, blur: 0.05 });
     mk(new THREE.LatheGeometry([[0, 0], [0.036, 0], [0.042, 0.008], [0.044, 0.085], [0.039, 0.085], [0.037, 0.07], [0, 0.068]].map(([a, b]) => new THREE.Vector2(a, b)), 36), m, g);
     const e = mk(new THREE.TorusGeometry(0.024, 0.007, 10, 24), m, g);
     e.position.set(0.05, 0.045, 0);
-    const t = mk(new THREE.CircleGeometry(0.0375, 30), clay('#5a2f1c', { rough: 0.3, fuzz: 0 }), g, false);
+    const t = mk(new THREE.CircleGeometry(0.0375, 30), clay('#5a2f1c', { rough: 0.2, coat: 1, blur: 0.05 }), g, false);
     t.rotation.x = -Math.PI / 2;
     t.position.y = 0.0705;
     scene.add(g);
@@ -231,7 +299,7 @@ export const buildWorld = (r: THREE.WebGLRenderer) => {
       p.setX(i, x * (0.86 + 0.16 * t));
     }
     g.computeVertexNormals();
-    mk(g, clay('#ead7b8', { fuzz: 0.25, weave: 0.12, side: THREE.DoubleSide }), win).position.set(s * 0.76, -0.05, 0.1);
+    mk(g, clay('#f0e0c4', { rough: 0.5, coat: 0.45, blur: 0.4, side: THREE.DoubleSide }), win).position.set(s * 0.76, -0.05, 0.1);
   }
 
   // the photo of the two of them
@@ -270,19 +338,19 @@ export const buildWorld = (r: THREE.WebGLRenderer) => {
     who(148, 168, PAL.navy, '#3b2419', '#eeb58c', false);
     who(240, 178, '#efd9b4', '#8a4a25', '#d9966a', true);
   });
-  mk(new THREE.PlaneGeometry(0.42, 0.32), clay('#ffffff', { map: photo, fuzz: 0 }), frame, false).position.z = 0.0185;
+  mk(new THREE.PlaneGeometry(0.42, 0.32), clay('#ffffff', { map: photo, coat: 0.9, blur: 0.1 }), frame, false).position.z = 0.0185;
 
   const shelf = new THREE.Group();
   scene.add(shelf);
   mk(rb(1.0, 0.035, 0.2, 0.01, 3), M.wood, shelf);
   let bx = -0.4;
   for (const [w, h, c, tilt] of [[0.045, 0.23, '#e9ddc9', 0], [0.035, 0.2, '#cf5a33', 0], [0.055, 0.25, '#2d4a73', 0], [0.04, 0.21, '#e0a352', 0], [0.04, 0.22, '#e9ddc9', 0.24]] as const) {
-    const b = mk(rb(w, h, 0.15, 0.006, 2), clay(c, { fuzz: 0.1 }), shelf);
+    const b = mk(rb(w, h, 0.15, 0.006, 2), clay(c, { coat: 0.8, blur: 0.2 }), shelf);
     b.position.set(bx + w / 2 + (tilt ? 0.03 : 0), 0.018 + h / 2, 0);
     b.rotation.z = tilt;
     bx += w + 0.006;
   }
-  mk(new THREE.LatheGeometry(new THREE.SplineCurve([[0.03, 0], [0.066, 0.045], [0.06, 0.1], [0.026, 0.145], [0.032, 0.175]].map(([a, b]) => new THREE.Vector2(a, b))).getPoints(30), 40), clay('#e9ddc9', { rough: 0.6, fuzz: 0.1 }), shelf).position.set(0.3, 0.018, 0);
+  mk(new THREE.LatheGeometry(new THREE.SplineCurve([[0.03, 0], [0.066, 0.045], [0.06, 0.1], [0.026, 0.145], [0.032, 0.175]].map(([a, b]) => new THREE.Vector2(a, b))).getPoints(30), 40), clay('#e9ddc9', { rough: 0.25, coat: 1, blur: 0.06 }), shelf).position.set(0.3, 0.018, 0);
 
   // phone
   const phone = new THREE.Group();
@@ -303,7 +371,7 @@ export const buildWorld = (r: THREE.WebGLRenderer) => {
   scene.add(clock);
   const rim = mk(new THREE.CylinderGeometry(0.21, 0.21, 0.05, 64), M.wood, clock);
   rim.rotation.x = Math.PI / 2;
-  const face = mk(new THREE.CircleGeometry(0.183, 64), clay('#f6ead3', { fuzz: 0 }), clock, false);
+  const face = mk(new THREE.CircleGeometry(0.183, 64), clay('#f8efdc', { coat: 0.7, blur: 0.15 }), clock, false);
   face.position.z = 0.0262;
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
@@ -333,13 +401,13 @@ export const buildWorld = (r: THREE.WebGLRenderer) => {
     for (let i = 0; i < 10; i++) g.fillRect(i * 25.6 + 1, 0, 3.2, i === 0 ? 50 : i === 5 ? 34 : 20);
   });
   tapeTex.wrapS = THREE.RepeatWrapping;
-  const tapeM = clay('#ffffff', { map: tapeTex, rough: 0.6, fuzz: 0, side: THREE.DoubleSide });
+  const tapeM = clay('#ffffff', { map: tapeTex, coat: 0.5, blur: 0.3, side: THREE.DoubleSide });
   const tape = mk(new THREE.PlaneGeometry(1, 0.062), tapeM);
   tape.rotation.x = -Math.PI / 2 + 0.05;
   const tapeEnd = mk(rb(0.008, 0.026, 0.07, 0.003, 2), M.brass);
   const tapeBox = new THREE.Group();
   scene.add(tapeBox);
-  mk(rb(0.115, 0.112, 0.074, 0.03, 5), clay('#e8a21e', { rough: 0.5, fuzz: 0.1 }), tapeBox);
+  mk(rb(0.115, 0.112, 0.074, 0.03, 5), clay('#f0aa1e', { rough: 0.25, coat: 1, blur: 0.08 }), tapeBox);
   for (const z of [-0.038, 0.038]) {
     const d = mk(new THREE.CylinderGeometry(0.035, 0.035, 0.004, 40), M.dark, tapeBox, false);
     d.rotation.x = Math.PI / 2;
@@ -349,7 +417,8 @@ export const buildWorld = (r: THREE.WebGLRenderer) => {
   // the small alarm in the chest, the question that goes round the head
   const heartM = lit('#ff5a3c');
   const heart = mk(new THREE.SphereGeometry(0.021, 28, 20), heartM, scene, false);
-  const ringTex = canvasTex(4096, 164, (g) => {
+  const ringTex = canvasTex(8192, 328, (g) => {
+    g.scale(2, 2);
     g.font = '620 126px "Inter Variable", Inter, "DejaVu Sans", sans-serif';
     g.textBaseline = 'middle';
     g.fillStyle = '#ffffff';
@@ -373,15 +442,18 @@ export const buildWorld = (r: THREE.WebGLRenderer) => {
     return { m, o: mk(new THREE.TorusGeometry(0.05, 0.0035, 10, 56), m, scene, false) };
   });
 
-  const you = makePerson({ skin: '#eeb088', hair: '#35211a', top: PAL.navy, legs: '#3b3f4c', sock: '#e0a352', style: 'court' });
-  const them = makePerson({ skin: '#cf8a5e', hair: '#7a3d1f', top: '#f2dfbd', legs: '#8a6a58', sock: '#e9ddc9', style: 'carre' });
+  const you = makePerson({ skin: '#f4b48c', hair: '#4a2a1d', top: PAL.navy, legs: '#454c66', sock: '#f0ab4c', style: 'court' });
+  const them = makePerson({ skin: '#d8905f', hair: '#8a4320', top: '#fbe9c9', legs: '#93695a', sock: '#f6ead6', style: 'carre' });
   scene.add(you.root, them.root);
   for (const p of [you, them]) p.root.traverse((o) => { if ((o as THREE.Mesh).castShadow) o.layers.enable(CAST); });
 
   const camera = new THREE.PerspectiveCamera(30, 9 / 16, 0.12, 260);
   scene.background = null;
 
+  let half = 0.7;
+  const rugHalf = () => half;
   const setLen = (len: number, puff: number) => {
+    half = (len + 1.1) / 2;
     base.set(len + 0.3);
     back.set(len + 0.2);
     rugs[0].set(len + 1.1);
@@ -535,6 +607,9 @@ export const buildWorld = (r: THREE.WebGLRenderer) => {
       L.ptCol.value[i].copy(g.c);
       L.ptDist.value[i] = 1 / (g.r * g.r);
     });
+    const studio = 0.3 + 0.7 * (s.key ?? s.lamp);
+    L.boxA.value.copy(v3('#fff3e4', 9.5 * studio));
+    L.boxB.value.copy(v3('#cfe3ff', 4.2 * (0.35 + 0.65 * studio)));
     L.sky.value.copy(v3('#a8c4dc', 0.16 * s.dome));
     L.ground.value.copy(v3('#b07a55', 0.16 * s.dome));
 
@@ -549,6 +624,21 @@ export const buildWorld = (r: THREE.WebGLRenderer) => {
   const cool = v3('#8fb6e0');
   const keyC = v3('#ffd9b0');
 
+  /** Is any bare floor in the picture? Only then is its reflection worth drawing. */
+  const seesFloor = () => {
+    camera.updateMatrixWorld();
+    for (let i = 0; i <= 6; i++)
+      for (let j = 0; j <= 10; j++) {
+        const d = new THREE.Vector3((i / 6) * 2 - 1, (j / 10) * 2 - 1, 0.5).unproject(camera).sub(camera.position).normalize();
+        if (d.y > -0.02) continue;
+        const k = -camera.position.y / d.y;
+        const x = camera.position.x + d.x * k;
+        const z = camera.position.z + d.z * k;
+        const L2 = rugHalf();
+        if (z > -0.86 && k < 30 && (Math.abs(x) > L2 || z > 1.41)) return true;
+      }
+    return false;
+  };
   /** Draw a moment. `at(u)` gives the state at u (-0.5..0.5) inside the open shutter: what moves leaves a true motion blur. */
   const draw = (at: (u: number) => State, w: number, h: number, n: number) => {
     const s = at(0);
@@ -564,11 +654,13 @@ export const buildWorld = (r: THREE.WebGLRenderer) => {
     count[0] += n - count.reduce((a, b) => a + b, 0);
     const order: { p: (typeof parts)[number]; i: number; c: number }[] = [];
     parts.forEach((p, a) => { for (let i = 0; i < count[a]; i++) order.push({ p, i, c: count[a] }); });
+    pose(s, w, h);
     stage.render(scene, camera, {
       w,
       h,
       n,
-      grade: { exposure: 1, bloom: 0.5, tint: [1, 1, 1], sat: 1.06, lift: [0.004, 0.006, 0.012], ...s.grade },
+      floor: seesFloor() ? floor : undefined,
+      grade: { exposure: 1.14, bloom: 0.55, tint: [1, 1, 1], sat: 1.12, lift: [0.004, 0.006, 0.012], ...s.grade },
       pass: (i) => {
         const q = at(halton(i, 2) - 0.5);
         const { lx, lz, dusk, dawn } = pose(q, w, h);
@@ -586,11 +678,11 @@ export const buildWorld = (r: THREE.WebGLRenderer) => {
         if (o.p.k === 'moon') {
           pos = new THREE.Vector3(-5.6 + 3 * (u - 0.5), 5.4 + 2.6 * (v - 0.5), 7 + 2 * (halton(o.i, 2) - 0.5));
           col = moonC.clone();
-          spread = 0.004;
+          spread = 0.011;
         } else if (o.p.k === 'key') {
           pos = new THREE.Vector3(4.4 + 3.2 * (v - 0.5), 4.6 + 2.2 * (u - 0.5), 8 + 1.5 * (halton(o.i, 2) - 0.5));
           col = keyC.clone();
-          spread = 0.004;
+          spread = 0.011;
         } else {
           const y = 0.06 + 0.94 * u;
           const m = Math.sqrt(Math.max(0, 1 - y * y));

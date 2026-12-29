@@ -2,7 +2,7 @@
 // move a little, so the average has true soft shadows, dark corners, depth of field and clean edges. Everything is a pure
 // function of the state and the pass index: the same frame always gives the same picture.
 import * as THREE from 'three';
-import { L, noiseTexture } from './clay';
+import { L } from './clay';
 
 export const halton = (i: number, b: number) => {
   let f = 1;
@@ -29,6 +29,9 @@ export const makeStage = (r: THREE.WebGLRenderer) => {
   const opt = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter } as const;
   const one = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: true });
   const sum = new THREE.WebGLRenderTarget(4, 4, { ...opt, type: THREE.FloatType, depthBuffer: false });
+  const mir = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: true }); // the scene as the floor sees it
+  const clean = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: false });
+  const clean2 = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: false });
   const b1 = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: false });
   const b2 = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: false });
   const shadowRT = (n: number) => {
@@ -49,7 +52,7 @@ export const makeStage = (r: THREE.WebGLRenderer) => {
   const bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
   L.dirMap.value = dirRT.depthTexture;
   L.spotMap.value = spotRT.depthTexture;
-  L.noise.value = noiseTexture();
+  L.mir.value = mir.texture;
 
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
@@ -57,7 +60,12 @@ export const makeStage = (r: THREE.WebGLRenderer) => {
   const sc = new THREE.Scene();
   sc.add(mesh);
   const add = quad('uniform sampler2D t; uniform float w; varying vec2 vUv; void main(){ gl_FragColor = vec4(min(texture2D(t, vUv).rgb, vec3(6.0)) * w, w); }', { t: { value: one.texture }, w: { value: 1 } }, true);
-  const bright = quad('uniform sampler2D t; varying vec2 vUv; void main(){ vec3 c = texture2D(t, vUv).rgb; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(0.75, 2.2, l), 1.0); }', { t: { value: sum.texture } });
+  // polish: averages neighbours that already look alike, so flat surfaces lose the last grain and every edge stays
+  const polish = quad(`uniform sampler2D t; uniform vec2 d; varying vec2 vUv;
+    void main(){ vec3 c0 = texture2D(t, vUv).rgb; float l0 = dot(c0, vec3(0.33)) + 0.012; vec3 s = c0; float k = 1.0;
+      for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { if (x == 0 && y == 0) continue; vec2 q = vec2(float(x), float(y)); vec3 c = texture2D(t, vUv + q * d).rgb; vec3 e = (c - c0) / l0; float w = exp(-dot(e, e) * 170.0 - dot(q, q) * 0.14); s += c * w; k += w; }
+      gl_FragColor = vec4(s / k, 1.0); }`, { t: { value: sum.texture }, d: { value: new THREE.Vector2() } });
+  const bright = quad('uniform sampler2D t; varying vec2 vUv; void main(){ vec3 c = texture2D(t, vUv).rgb; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(0.75, 2.2, l), 1.0); }', { t: { value: clean.texture } });
   const blur = quad('uniform sampler2D t; uniform vec2 d; varying vec2 vUv; void main(){ vec3 s = vec3(0.0); float k = 0.0; for (int i = -14; i <= 14; i++) { float x = float(i); float w = exp(-x * x / 72.0); s += texture2D(t, vUv + d * x).rgb * w; k += w; } gl_FragColor = vec4(s / k, 1.0); }', { t: { value: b1.texture }, d: { value: new THREE.Vector2() } });
   const out = quad(
     `uniform sampler2D t; uniform sampler2D b; uniform float ex; uniform float bl; uniform vec3 tint; uniform vec3 lift; uniform float sat; varying vec2 vUv;
@@ -73,7 +81,7 @@ export const makeStage = (r: THREE.WebGLRenderer) => {
       c = mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
       gl_FragColor = vec4(c + (h(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
     }`,
-    { t: { value: sum.texture }, b: { value: b2.texture }, ex: { value: 1 }, bl: { value: 0.5 }, sat: { value: 1 }, tint: { value: new THREE.Vector3(1, 1, 1) }, lift: { value: new THREE.Vector3() } },
+    { t: { value: clean.texture }, b: { value: b2.texture }, ex: { value: 1 }, bl: { value: 0.5 }, sat: { value: 1 }, tint: { value: new THREE.Vector3(1, 1, 1) }, lift: { value: new THREE.Vector3() } },
   );
   const pass = (m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) => {
     mesh.material = m;
@@ -82,13 +90,17 @@ export const makeStage = (r: THREE.WebGLRenderer) => {
   };
   const up = new THREE.Vector3(0, 0, -1);
   return {
-    render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, o: { w: number; h: number; n: number; grade: Grade; pass: (i: number, n: number) => Pass }) {
+    render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, o: { w: number; h: number; n: number; grade: Grade; floor?: THREE.Object3D; pass: (i: number, n: number) => Pass }) {
       r.toneMapping = THREE.NoToneMapping;
       r.outputColorSpace = THREE.LinearSRGBColorSpace;
       r.autoClear = true;
       if (one.width !== o.w || one.height !== o.h) {
         one.setSize(o.w, o.h);
         sum.setSize(o.w, o.h);
+        clean.setSize(o.w, o.h);
+        clean2.setSize(o.w, o.h);
+        mir.setSize(Math.ceil(o.w / 2), Math.ceil(o.h / 2));
+        L.res.value.set(o.w, o.h);
         b1.setSize(Math.ceil(o.w / 5), Math.ceil(o.h / 5));
         b2.setSize(Math.ceil(o.w / 5), Math.ceil(o.h / 5));
       }
@@ -131,7 +143,7 @@ export const makeStage = (r: THREE.WebGLRenderer) => {
         L.spotPos.value.copy(s.lamp);
         L.spotDir.value.copy(s.lampAim).sub(s.lamp).normalize();
         L.spotCol.value.copy(s.lampCol);
-        L.spotSpread.value = 0.0016;
+        L.spotSpread.value = 0.003;
         L.seed.value = i;
         scene.overrideMaterial = depthM;
         r.setRenderTarget(dirRT);
@@ -147,6 +159,19 @@ export const makeStage = (r: THREE.WebGLRenderer) => {
         p[8] += (-p[0] * dx) / s.focus + ((halton(i, 2) - 0.5) * 2.2) / o.w;
         p[9] += (-p[5] * dy) / s.focus + ((halton(i, 3) - 0.5) * 2.2) / o.h;
         camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+        if (o.floor) {
+          // upside down under the floor, seen by the same lens: exactly what a polished floor shows
+          o.floor.visible = false;
+          scene.scale.y = -1;
+          scene.updateMatrixWorld(true);
+          L.flip.value = -1;
+          r.setRenderTarget(mir);
+          r.render(scene, camera);
+          L.flip.value = 1;
+          scene.scale.y = 1;
+          scene.updateMatrixWorld(true);
+          o.floor.visible = true;
+        }
         r.setRenderTarget(one);
         r.render(scene, camera);
         r.autoClear = false;
@@ -155,6 +180,12 @@ export const makeStage = (r: THREE.WebGLRenderer) => {
         r.autoClear = true;
       }
       scene.matrixWorldAutoUpdate = true;
+      polish.uniforms.t.value = sum.texture;
+      polish.uniforms.d.value.set(1 / o.w, 1 / o.h);
+      pass(polish, clean2);
+      polish.uniforms.t.value = clean2.texture;
+      polish.uniforms.d.value.set(2 / o.w, 2 / o.h);
+      pass(polish, clean);
       pass(bright, b1);
       for (const k of [1, 2.4]) {
         blur.uniforms.t.value = b1.texture;
