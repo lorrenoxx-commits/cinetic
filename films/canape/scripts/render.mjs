@@ -1,4 +1,5 @@
 // Render the picture in resumable segments with several browsers side by side.
+// A scale from 0.6 up to 1 is drawn smaller and enlarged to 1080 x 1920: --n 10 --scale 0.75 is about three times quicker.
 // node scripts/render.mjs <outdir> [--n 20] [--scale 1] [--workers 4] [--seg 48] [--from 0] [--to <last frame+1>] [--step 1]
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
@@ -17,7 +18,7 @@ const b = await build({ entryPoints: ['src/films/main/shots.ts'], bundle: true, 
 const code = b.outputFiles[0].text;
 const font = fs.readFileSync('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2').toString('base64');
 const jobs = [];
-for (let f = Math.floor(from / seg) * seg; f < to; f += seg) jobs.push(f);
+for (let f = from; f < to; f += seg) jobs.push(f);
 const name = (f) => path.join(dir, `s${String(f).padStart(5, '0')}.mp4`);
 const todo = jobs.filter((f) => !fs.existsSync(name(f)));
 console.log(`${todo.length} of ${jobs.length} segments to render`);
@@ -33,9 +34,9 @@ const work = async () => {
   while (todo.length) {
     const f0 = todo.shift();
     const tmp = name(f0) + '.part.mp4';
-    const ff = spawn('ffmpeg', ['-y', '-v', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-r', '30', '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-crf', scale < 0.6 ? '20' : '9', '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-vf', 'scale=in_range=full:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709', tmp], { stdio: ['pipe', 'inherit', 'inherit'] });
+    const ff = spawn('ffmpeg', ['-y', '-v', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-r', '30', '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-crf', scale < 0.6 ? '20' : '9', '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-vf', (scale >= 0.6 && scale < 1 ? 'scale=1080:1920:flags=lanczos:' : 'scale=') + 'in_range=full:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709', tmp], { stdio: ['pipe', 'inherit', 'inherit'] });
     const end = new Promise((ok) => ff.on('close', ok));
-    for (let f = f0; f < Math.min(f0 + seg, FRAMES); f++) {
+    for (let f = f0; f < Math.min(f0 + seg, to); f++) {
       const url = await p.evaluate(([t, n, s]) => S.frameAt(t, n, s, 'image/jpeg', 0.985), [f / 30, n, scale]);
       ff.stdin.write(Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
     }
