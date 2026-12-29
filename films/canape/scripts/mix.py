@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """The mix: voice in front, music that gives way to it, a few dry recorded effects placed on the picture's own times.
 usage: mix.py <music file|-> <out.wav> [music offset s] [music gain dB]"""
-import subprocess,sys,numpy as np,soundfile as sf,pyloudnorm as pyln
+import json,subprocess,sys,numpy as np,soundfile as sf,pyloudnorm as pyln
 from scipy.signal import butter,sosfiltfilt,fftconvolve
-SR=48000;DUR=2364/30;N=int(DUR*SR);A='public/'
+from scipy.interpolate import PchipInterpolator
+SR=48000;W=json.load(open('src/films/main/warp.json'));DUR=W['frames']/30;N=int(DUR*SR);A='public/'
 def load(f,rate=1.0,ch=1):
     af=f'asetrate=44100*{rate},aresample={SR}' if rate!=1 else f'aresample={SR}'
     r=subprocess.run(['ffmpeg','-v','error','-i',f,'-ac',str(ch),*(['-ar','44100'] if rate!=1 else []),'-af',af,'-f','f32le','-'],capture_output=True).stdout
@@ -12,6 +13,7 @@ def raw(f,rate=1.0):
     r=subprocess.run(['ffmpeg','-v','error','-i',f,'-ac','1','-ar',str(int(SR/rate)),'-f','f32le','-'],capture_output=True).stdout
     return np.frombuffer(r,np.float32).astype(float)     # played back at SR: rate > 1 is quicker and higher
 db=lambda x:10**(x/20)
+_x=np.linspace(0,DUR,20000);_z=PchipInterpolator(W['film'],W['draft'])(_x);film=lambda t:float(np.interp(t,_z,_x))     # effect times are written in first-edit time, like timeline.ts
 fx=np.zeros((N,2));log=[]
 def put(n,t,a=0.,d=None,g=-18.,rate=1.0,pan=0.,fi=.004,fo=.05,lo=None,hi=None,rev=False):
     """peak of the taken slice at g dBFS; its first sample lands on t"""
@@ -20,12 +22,12 @@ def put(n,t,a=0.,d=None,g=-18.,rate=1.0,pan=0.,fi=.004,fo=.05,lo=None,hi=None,re
     if hi: y=sosfiltfilt(butter(2,hi,'lp',fs=SR,output='sos'),y)
     if lo: y=sosfiltfilt(butter(2,lo,'hp',fs=SR,output='sos'),y)
     y*=db(g)/max(1e-6,np.abs(y).max());i=int(fi*SR);o=min(len(y)//2,int(fo*SR));y[:i]*=np.linspace(0,1,i);y[-o:]*=np.linspace(1,0,o)**1.5
-    s=int(t*SR);y=y[:max(0,N-s)];th=(pan+1)*np.pi/4;fx[s:s+len(y),0]+=y*np.cos(th)*1.3;fx[s:s+len(y),1]+=y*np.sin(th)*1.3;log.append((round(t,2),n,g))
+    t=film(t);s=int(t*SR);y=y[:max(0,N-s)];th=(pan+1)*np.pi/4;fx[s:s+len(y),0]+=y*np.cos(th)*1.3;fx[s:s+len(y),1]+=y*np.sin(th)*1.3;log.append((round(t,2),n,g))
 def stretch(t,g=-17,rate=1.0,wood=True,pan=0.):
     g+=3
     put('501015',t-.02,.40,.86,g,rate,pan,lo=90);put('472373',t+.05,.22,.56,g-9,rate*.8,pan+.2,lo=120,hi=3800)
     if wood: put('506665',t+.1,.03,.5,g-6,rate*.82,pan-.25,hi=5200)
-stretch(7.78,-16,1.0);put('320144',8.84,.1,.85,-19,1.05,fo=.2);put('728541',9.33,.05,.5,-23,.85)
+stretch(.12,-16.5,1.02);stretch(7.78,-16,1.0);put('320144',8.84,.1,.85,-19,1.05,fo=.2);put('728541',9.33,.05,.5,-23,.85)
 put('173562',17.60,.0,.56,-21,1.0,-.35,lo=110,hi=4200)
 stretch(20.34,-16,.97);stretch(23.14,-15.5,1.04);stretch(25.88,-14.5,.9)
 for k,(t,a,d) in enumerate([(29.05,.0,.75),(29.72,.1,.75),(30.38,.0,.62)]): put('565501',t,a,d,-27+k*.5,1.12,.35-.35*k,fi=.05,fo=.14,lo=500,hi=9000)
@@ -55,8 +57,8 @@ if sys.argv[1]!='-':
     m=m[int(off*SR):];m=np.pad(m,((0,max(0,N-len(m))),(0,0)))[:N];m*=db(g-met.integrated_loudness(m))
     m=m-.45*sosfiltfilt(butter(1,[900,3400],'bp',fs=SR,output='sos'),m,axis=0)      # room for the voice
     e=np.sqrt(np.maximum(0,fftconvolve(v**2,np.ones(4800)/4800,'same')));tgt=np.where(e>db(-38),1.,0.);k=np.hanning(int(.7*SR));tgt=fftconvolve(tgt,k/k.sum(),'same')
-    lift=np.interp(sec,[0,.6,2.2,3.6,8.6,9.4,16.8,17.8,46,48,56.5,57.4,68.4,69.2,70.2,70.62,71.2,72.6,75.2,76.2,DUR],[8,10,9,1.5,3,1.5,2.5,.5,.5,2,2,2,2,6,6,-3.5,-2.5,-3,-3,.5,1])
-    fade=np.clip(sec/1.2,0,1)*np.clip((DUR-sec)/1.5,0,1)**1.2
+    lift=np.interp(sec,[0,8,8.8,18.9,19.4,24,34,48.8,49.4,54.5,54.78,64.8,65.4,66.2,66.27,67,71.4,72.0,DUR],[2.5,2.5,1.5,1.5,0,-1,-1.5,-1,2,2,2,2,3.5,3.5,5.5,2.5,2.5,5,5])
+    fade=np.clip(sec/.15,0,1)*np.clip((DUR-sec)/1.5,0,1)**1.2
     mus=m*(db(-6.0*tgt+lift)*fade)[:,None]
 mix=v[:,None]*np.array([1,1])*.98+fx+am+mus
 l=met.integrated_loudness(mix);mix*=db(-14.6-l);pk=np.abs(mix).max();c=db(-1.6)

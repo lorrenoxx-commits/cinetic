@@ -5,6 +5,7 @@ import { buildWorld } from './world';
 
 let world: ReturnType<typeof buildWorld> | null = null;
 let r: THREE.WebGLRenderer;
+export { CUTS };
 export const frameAt = (t: number, n: number, scale: number, type = 'image/png', q = 1) => {
   if (!world) {
     r = new THREE.WebGLRenderer({ canvas: document.getElementById('c') as HTMLCanvasElement, antialias: false, preserveDrawingBuffer: true });

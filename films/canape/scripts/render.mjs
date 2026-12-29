@@ -8,8 +8,9 @@ import path from 'node:path';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const a = process.argv.slice(2);
+const FRAMES = JSON.parse(fs.readFileSync('src/films/main/warp.json', 'utf8')).frames;
 const opt = (k, d) => { const i = a.indexOf(k); return i < 0 ? d : Number(a.splice(i, 2)[1]); };
-const n = opt('--n', 20), scale = opt('--scale', 1), workers = opt('--workers', 4), seg = opt('--seg', 48), from = opt('--from', 0), to = opt('--to', 2364);
+const n = opt('--n', 20), scale = opt('--scale', 1), workers = opt('--workers', 4), seg = opt('--seg', 48), from = opt('--from', 0), to = opt('--to', FRAMES);
 const dir = a[0];
 fs.mkdirSync(dir, { recursive: true });
 const b = await build({ entryPoints: ['src/films/main/shots.ts'], bundle: true, write: false, format: 'iife', globalName: 'S', target: 'es2022', logLevel: 'error', loader: { '.json': 'json' } });
@@ -34,7 +35,7 @@ const work = async () => {
     const tmp = name(f0) + '.part.mp4';
     const ff = spawn('ffmpeg', ['-y', '-v', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-r', '30', '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-crf', scale < 0.6 ? '20' : '9', '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-vf', 'scale=in_range=full:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709', tmp], { stdio: ['pipe', 'inherit', 'inherit'] });
     const end = new Promise((ok) => ff.on('close', ok));
-    for (let f = f0; f < Math.min(f0 + seg, 2364); f++) {
+    for (let f = f0; f < Math.min(f0 + seg, FRAMES); f++) {
       const url = await p.evaluate(([t, n, s]) => S.frameAt(t, n, s, 'image/jpeg', 0.985), [f / 30, n, scale]);
       ff.stdin.write(Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'));
     }

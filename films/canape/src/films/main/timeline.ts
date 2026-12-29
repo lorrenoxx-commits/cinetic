@@ -1,11 +1,13 @@
 // The film as one function of time (seconds): what every shot shows, how the two people act, how long the sofa is.
-// Every time below is read from the finished voice track (public/vo.json), so picture and words move together.
+// The times below are those of the first edit. warp.json maps them onto the finished voice track (public/vo.json),
+// phrase by phrase, so picture and words move together and a shorter pause plays a quicker gesture.
 import mouth from './mouth.json';
+import warp from './warp.json';
 import type { Pose } from './people';
 import type { State, V3 } from './world';
 
 export const FPS = 30;
-export const DURATION = 78.8;
+export const FRAMES = warp.frames;
 
 /* ---------- small tools ---------- */
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -20,13 +22,13 @@ const K = (t: number, k: [number, number, ((p: number) => number)?][]) => {
   return k[k.length - 1][1];
 };
 /** A push that starts at once, overshoots a little and settles: the step response of a soft spring. */
-const spring = (t: number, a = 6.5, w = 8.5) => (t <= 0 ? 0 : 1 - Math.exp(-a * t) * (Math.cos(w * t) + (a / w) * Math.sin(w * t)));
+const spring = (t: number, a = 6.2, w = 9.4) => (t <= 0 ? 0 : 1 - Math.exp(-a * t) * (Math.cos(w * t) + (a / w) * Math.sin(w * t)));
 
 /* ---------- the sofa ---------- */
 const PULL = 69.0;
 const HIT = 70.62;
 export const lenAt = (t: number) => {
-  if (t < 8.86) return 2.35 + 0.95 * spring(t - 7.78);
+  if (t < 8.86) return 1.46 + 0.89 * spring(t - 0.12, 5.2, 7.6) + 0.95 * spring(t - 7.78);
   if (t < 17.3) return mix(3.3, 1.42, spring(t - 8.86, 7.5, 6.5));
   if (t < 35.05) return 1.42 + 0.72 * spring(t - 20.34) + 0.9 * spring(t - 23.14) + 1.2 * spring(t - 25.88);
   if (t < 42.2) return 4.24 + 1.9 * at(t, 35.75, 1.7);
@@ -105,7 +107,7 @@ const H = {
 
 const youAct = (t: number) =>
   act(t, [
-    [0, Y.phone], [7.4, Y.phone, 0], [8.95, Y.cuddle, 0.7],
+    [0, Y.phone], [3.55, Y.phone, 0], [7.4, Y.phone, 0], [8.95, Y.cuddle, 0.7],
     [12.45, Y.listen, 0], [12.7, Y.tellA, 0.5], [13.7, Y.tellB, 0.5], [14.6, Y.listen, 0.5], [15.7, Y.laugh, 0.45], [16.4, Y.listen, 0.4],
     [17.35, Y.cuddle, 0], [17.75, Y.buzz, 0.5], [18.35, Y.phone, 0.6], [19.3, Y.excuse, 0.4], [20.25, Y.phone, 0.5],
     [22.05, Y.excuse, 0.35], [23.05, Y.phoneIn, 0.5], [24.6, Y.excuse, 0.35], [25.75, Y.phoneIn, 0.5],
@@ -115,16 +117,16 @@ const youAct = (t: number) =>
   ]);
 const themAct = (t: number) =>
   act(t, [
-    [0, H.yearn], [1.75, H.down, 0.6], [3.55, H.down, 0], [3.6, H.brave, 0.5], [4.75, H.brave2, 0.4], [5.55, H.brave, 0.4], [6.15, H.brave2, 0.35], [6.85, H.fade, 0.6],
+    [0, H.listen], [0.12, H.puzzled, 0.22], [0.85, H.yearn, 0.5], [2.15, H.down, 0.6], [3.55, H.down, 0], [3.6, H.brave, 0.5], [4.75, H.brave2, 0.4], [5.55, H.brave, 0.4], [6.15, H.brave2, 0.35], [6.85, H.fade, 0.6],
     [7.4, H.yearn, 0], [7.8, H.puzzled, 0.25], [8.95, H.cuddle, 0.75],
-    [12.45, H.listen, 0], [13.5, H.laugh, 0.45], [14.3, H.tellA, 0.5], [15.6, H.laugh, 0.45], [16.3, H.listen, 0.4],
-    [17.35, H.cuddle, 0], [18.0, H.listen, 0.6], [19.6, H.hope, 0.4], [20.36, H.puzzled, 0.25], [21.2, H.fine, 0.6], [23.16, H.puzzled, 0.25], [23.95, H.fine, 0.6], [25.9, H.puzzled, 0.25], [26.75, H.fine, 0.6], [28.0, H.yearn, 0.6],
+    [12.45, H.listen, 0], [13.5, H.laugh, 0.45], [14.1, H.tellA, 0.4], [15.5, H.laugh, 0.4], [16.3, H.listen, 0.4],
+    [17.35, H.cuddle, 0], [18.0, H.listen, 0.6], [19.6, H.hope, 0.4], [20.36, H.puzzled, 0.25], [21.2, H.fine, 0.6], [23.16, H.puzzled, 0.25], [23.95, H.fine, 0.6], [24.62, H.hope, 0], [25.3, H.fine, 0.4], [25.9, H.puzzled, 0.25], [26.75, H.fine, 0.6], [28.0, H.yearn, 0.6],
     [28.8, H.tape, 0], [32.0, H.tape, 0], [33.35, H.yearn, 0.7],
     [35.05, H.reach, 0], [36.5, H.yearn, 0.7], [37.35, H.worry, 0], [38.7, P({ ...H.worry, pitch: 0.02, gaze: [0.2, 0.7] }), 0.6], [40.5, P({ ...H.worry, pitch: 0.16, lid: 0.12 }), 0.6],
     [42.2, H.offer, 0], [43.38, H.keep, 0.55], [43.95, H.speak, 0.35], [44.5, H.keep, 0.55], [45.1, P({ ...H.brave2, handR: [-0.05, 0.2, 0.3] }), 0.35], [46.0, H.small, 0.75],
     [47.3, H.yearn, 0], [47.75, H.reach, 0.8], [49.3, H.yearn, 0.7], [50.1, H.small, 0.9],
     [52.2, H.far, 0], [57.0, H.small, 0], [57.5, H.hope, 0.8],
-    [60.95, H.hope, 0], [67.6, H.far, 0], [68.5, P({ ...H.far, slump: 0, pitch: 0, smile: 0.1, brow: 0.95 }), 0.4], [69.2, H.wow, 0.4], [70.5, H.laugh, 0.35], [71.7, H.listen, 0.6],
+    [60.95, H.hope, 0], [66.0, H.small, 0], [66.12, H.hope, 0.42], [66.75, P({ ...H.hope, pitch: -0.06, smile: 0.85, brow: 0.95 }), 0.5], [67.6, H.far, 0], [68.5, P({ ...H.far, slump: 0, pitch: 0, smile: 0.1, brow: 0.95 }), 0.4], [69.2, H.wow, 0.4], [70.5, H.laugh, 0.35], [71.7, H.listen, 0.6],
     [72.55, H.hold, 0], [75.0, H.home, 1.05],
   ]);
 
@@ -153,11 +155,11 @@ const blink = (t: number, a: number[]) => Math.max(0, ...a.map((b) => (Math.abs(
 const SAY_T: [number, number][] = [[4.1, 6.95], [44.0, 44.5], [45.55, 46.0], [13.6, 14.0], [14.5, 15.5], [72.9, 74.6]];
 const SAY_Y: [number, number][] = [[12.75, 14.35], [19.45, 20.2], [22.2, 23.05], [24.75, 25.75], [64.9, 67.35]];
 const voice = mouth as number[];
-const say = (t: number, w: [number, number][], own: [number, number][] = []) => {
+const say = (t: number, T: number, w: [number, number][], own: [number, number][] = []) => {
   if (!w.some(([a, b]) => t >= a && t <= b)) return 0;
   // small talk nobody hears: a chatter of its own
   if (own.some(([a, b]) => t >= a && t <= b)) return clamp(0.42 + 0.5 * Math.sin(t * 21) * Math.sin(t * 7.3 + 1));
-  const f = t * FPS;
+  const f = T * FPS;
   const i = Math.floor(f);
   return mix(voice[i] ?? 0, voice[i + 1] ?? 0, f - i);
 };
@@ -171,14 +173,54 @@ const path = (t: number, k: [number, Cam, ((p: number) => number)?][]) => {
   return k[k.length - 1][1];
 };
 const glide = (p: number) => clamp(p); // inside a shot that is already moving at the cut and still moving at the next
-export const CUTS = [3.55, 7.4, 12.45, 17.35, 28.8, 32.0, 35.05, 37.35, 42.2, 47.3, 52.2, 57.0, 60.95, 62.75, 67.6, 72.55];
+/** Where a shot starts, in first-edit time. */
+const SHOTS = [3.55, 7.4, 12.45, 14.68, 17.35, 22.02, 23.08, 24.62, 25.82, 28.8, 32.0, 35.05, 37.35, 42.2, 43.8, 44.84, 47.3, 52.2, 57.0, 60.95, 62.75, 66.0, 67.6, 72.55];
 
-export const stateAt = (t: number): State => {
+/* ---------- film time <-> first-edit time: a smooth monotone curve through the phrases (Fritsch-Carlson) ---------- */
+const X = warp.film;
+const Z = warp.draft;
+const slopes = (() => {
+  const h = X.slice(1).map((x, i) => x - X[i]);
+  const d = h.map((w, i) => (Z[i + 1] - Z[i]) / w);
+  return X.map((_, i) => {
+    if (i === 0) return d[0];
+    if (i === X.length - 1) return d[i - 1];
+    const a = 2 * h[i] + h[i - 1];
+    const b = h[i] + 2 * h[i - 1];
+    return (a + b) / (a / d[i - 1] + b / d[i]);
+  });
+})();
+export const draftTime = (T: number) => {
+  let i = 0;
+  while (i < X.length - 2 && T >= X[i + 1]) i++;
+  const h = X[i + 1] - X[i];
+  const u = clamp((T - X[i]) / h);
+  const v = 1 - u;
+  return Z[i] * (1 + 2 * u) * v * v + slopes[i] * h * u * v * v + Z[i + 1] * u * u * (3 - 2 * u) - slopes[i + 1] * h * u * u * v;
+};
+const filmTime = (t: number) => {
+  let a = X[0];
+  let b = X[X.length - 1];
+  for (let k = 0; k < 40; k++) { const m = (a + b) / 2; if (draftTime(m) < t) a = m; else b = m; }
+  return (a + b) / 2;
+};
+/** Cuts in film time, on a frame. */
+export const CUTS = SHOTS.map((t) => Math.round(filmTime(t) * FPS) / FPS);
+const EDGES = [0, ...SHOTS, 78.8];
+const FILM = [0, ...CUTS, FRAMES / FPS];
+
+export const stateAt = (T: number): State => {
+  // the shot is decided in film time, so a cut always falls between two frames
+  let k = 0;
+  while (k < CUTS.length && T >= CUTS[k] - 1e-6) k++;
+  const t = clamp(draftTime(T), EDGES[k] + 1e-6, EDGES[k + 1] - 1e-6);
+  /** The camera's clock: even inside a shot, whatever the pauses do. */
+  const c = mix(EDGES[k], EDGES[k + 1], (T - FILM[k]) / (FILM[k + 1] - FILM[k]));
   const len = lenAt(t);
   const half = len / 2;
   const v = vel(t);
-  const offY = t < 8.86 ? 0.255 : t < 12.45 ? mix(0.255, 0.405, at(t, 8.86, 0.8)) : t < 17.35 ? 0.4 : t < 28.8 ? mix(0.405, 0.29, at(t, 20.3, 0.8)) : t < 69 ? 0.34 : t < 72.55 ? mix(0.34, 0.365, at(t, 69, 1.6)) : mix(0.38, 0.365, at(t, 75, 1));
-  const offT = t < 8.86 ? 0.315 : t < 12.45 ? mix(0.315, 0.485, at(t, 8.86, 0.8)) : t < 17.35 ? 0.4 : t < 28.8 ? mix(0.485, 0.36, at(t, 20.3, 0.8)) : t < 69 ? 0.5 : t < 72.55 ? mix(0.5, 0.365, at(t, 69, 1.6)) : mix(0.38, 0.425, at(t, 75, 1));
+  const offY = t < 8.86 ? mix(0.4, 0.255, at(t, 0.12, 0.7)) : t < 12.45 ? mix(0.255, 0.405, at(t, 8.86, 0.8)) : t < 17.35 ? 0.4 : t < 28.8 ? mix(0.405, 0.29, at(t, 20.3, 0.8)) : t < 69 ? 0.34 : t < 72.55 ? mix(0.34, 0.365, at(t, 69, 1.6)) : mix(0.38, 0.365, at(t, 75, 1));
+  const offT = t < 8.86 ? mix(0.47, 0.315, at(t, 0.12, 0.7)) : t < 12.45 ? mix(0.315, 0.485, at(t, 8.86, 0.8)) : t < 17.35 ? 0.4 : t < 28.8 ? mix(0.485, 0.36, at(t, 20.3, 0.8)) : t < 69 ? 0.5 : t < 72.55 ? mix(0.5, 0.365, at(t, 69, 1.6)) : mix(0.38, 0.425, at(t, 75, 1));
   const yx = -half + offY;
   const tx = half - offT;
   const you = { x: yx, ...youAct(t) } as Pose & Full;
@@ -192,14 +234,14 @@ export const stateAt = (t: number): State => {
   them.roll += lag * 0.5;
   you.roll -= lag * 0.5;
   // breath, blinks, words
-  const br = Math.sin((t / 3.7) * Math.PI * 2);
-  const bt = Math.sin((t / 3.2) * Math.PI * 2 + 1.3);
+  const br = Math.sin((T / 3.7) * Math.PI * 2);
+  const bt = Math.sin((T / 3.2) * Math.PI * 2 + 1.3);
   you.slump += 0.008 * br;
   them.slump += 0.009 * bt;
   you.lid = Math.max(you.lid, blink(t, BLINK_Y));
   them.lid = Math.max(them.lid, blink(t, BLINK_T));
-  you.talk = say(t, SAY_Y, [[12.75, 14.35]]);
-  them.talk = say(t, SAY_T, [[13.6, 14.0], [14.5, 15.5], [44.0, 44.5], [72.9, 74.6]]) * (t > 44 && t < 44.5 ? 0.5 : 1);
+  you.talk = say(t, T, SAY_Y, [[12.75, 14.35]]);
+  them.talk = say(t, T, SAY_T, [[13.6, 14.0], [14.5, 15.5], [44.0, 44.5], [72.9, 74.6]]) * (t > 44 && t < 44.5 ? 0.5 : 1);
   if (you.talk > 0.1) you.pitch += 0.03 * Math.sin(t * 9) * you.talk;
   if (them.talk > 0.1) them.pitch += 0.03 * Math.sin(t * 8.4) * them.talk;
   if (t > 3.55 && t < 7.0) them.handR = [them.handR[0] + 0.035 * Math.sin((t - 3.6) * 8.5) * at(t, 4.0, 0.3), them.handR[1], them.handR[2]];
@@ -209,16 +251,16 @@ export const stateAt = (t: number): State => {
   if (t > HIT) s.puff = 0.95 * Math.exp(-5.5 * (t - HIT)) * Math.cos(12 * (t - HIT));
 
   if (t < 3.55) {
-    s = { ...s, windowX: -0.62, frameX: photo, lamp: 0.75, key: 0.72, sky: 0.75, dome: 0.52, phone: { light: 1 }, cam: path(t, [[-0.6, { from: [0.35, 1.52, 8.6], to: [0.0, 1.24, 0], fov: 33 }], [4.6, { from: [0.5, 1.44, 7.1], to: [0.12, 1.17, 0], fov: 33 }, glide]]) };
+    s = { ...s, windowX: -0.62, frameX: photo, lamp: 0.75, key: 0.72, sky: 0.75, dome: 0.52, phone: { light: 1 }, cam: path(c, [[0.05, { from: [0.05, 1.4, 5.3], to: [0.0, 1.14, 0], fov: 33 }], [1.15, { from: [0.2, 1.5, 8.3], to: [-0.03, 1.22, 0], fov: 33 }, out], [4.6, { from: [0.34, 1.42, 7.35], to: [-0.02, 1.16, 0], fov: 33 }, glide]]) };
   } else if (t < 7.4) {
-    s = { ...s, windowX: -0.62, frameX: photo, lamp: 0.75, key: 0.8, sky: 0.7, dome: 0.52, phone: { light: 1 }, cam: path(t, [[3.0, { from: [0.0, 1.36, 2.95], to: [0.82, 1.1, 0], fov: 33, aperture: 0.03 }], [8.0, { from: [0.24, 1.29, 2.3], to: [0.88, 1.1, 0], fov: 33, aperture: 0.03 }, glide]]) };
+    s = { ...s, windowX: -0.62, frameX: photo, lamp: 0.75, key: 0.8, sky: 0.7, dome: 0.52, phone: { light: 1 }, cam: path(c, [[3.0, { from: [0.0, 1.36, 2.95], to: [0.82, 1.1, 0], fov: 33, aperture: 0.03 }], [8.0, { from: [0.24, 1.29, 2.3], to: [0.88, 1.1, 0], fov: 33, aperture: 0.03 }, glide]]) };
   } else if (t < 12.45) {
     const w = at(t, 8.86, 0.8);
-    s = { ...s, windowX: mix(-0.62, -0.5, w), frameX: photo, lamp: mix(0.7, 1, w), key: mix(0.6, 1, w), sky: mix(0.8, 0.5, w), dome: mix(0.5, 0.64, w), phone: w < 0.35 ? { light: 1 - w / 0.35 } : undefined, hour: mix(1, 0.75, w), cam: path(t, [[7.2, { from: [2.9, 1.4, 4.9], to: [0.14, 1.08, 0], fov: 41 }], [7.78, { from: [3.05, 1.4, 4.95], to: [0.14, 1.08, 0], fov: 41 }, glide], [8.8, { from: [4.3, 1.42, 5.6], to: [0.22, 1.06, 0], fov: 45 }, out], [9.85, { from: [0.42, 1.42, 6.2], to: [0.02, 1.15, 0], fov: 33 }], [13.6, { from: [0.12, 1.38, 5.2], to: [-0.02, 1.13, 0], fov: 33 }, glide]]) };
+    s = { ...s, windowX: mix(-0.62, -0.5, w), frameX: photo, lamp: mix(0.7, 1, w), key: mix(0.6, 1, w), sky: mix(0.8, 0.5, w), dome: mix(0.5, 0.64, w), phone: w < 0.35 ? { light: 1 - w / 0.35 } : undefined, hour: mix(1, 0.75, w), cam: path(t, [[7.2, { from: [2.9, 1.4, 4.9], to: [0.14, 1.08, 0], fov: 41 }], [7.78, { from: [3.05, 1.4, 4.95], to: [0.14, 1.08, 0], fov: 41 }, glide], [8.8, { from: [4.2, 1.44, 5.95], to: [0.12, 1.06, 0], fov: 46 }, out], [9.85, { from: [0.42, 1.42, 6.2], to: [0.02, 1.15, 0], fov: 33 }], [13.6, { from: [0.12, 1.38, 5.2], to: [-0.02, 1.13, 0], fov: 33 }, glide]]) };
     if (w > 0.3) s.phone = undefined;
   } else if (t < 17.35) {
     const p = (t - 12.45) / 4.9;
-    s = { ...s, windowX: -0.12, lamp: 1, key: 1, hour: K(t, [[12.45, 0.12], [16.9, 1.86, (x) => x]]), sky: mix(0.45, 0.8, p), dome: 0.66, cam: path(t, [[12.0, { from: [-1.35, 1.34, 4.5], to: [0.0, 1.14, 0], fov: 33 }], [17.8, { from: [1.15, 1.34, 4.35], to: [0.0, 1.13, 0], fov: 33 }, glide]]) };
+    s = { ...s, windowX: -0.12, lamp: 1, key: 1, hour: K(t, [[12.45, 0.12], [16.9, 1.86, (x) => x]]), sky: mix(0.45, 0.8, p), dome: 0.66, cam: t < 14.68 ? path(c, [[12.0, { from: [-1.5, 1.34, 4.6], to: [0.0, 1.14, 0], fov: 33 }], [15.0, { from: [-0.5, 1.34, 4.2], to: [0.0, 1.13, 0], fov: 33 }, glide]]) : path(c, [[14.4, { from: [1.5, 1.26, 3.2], to: [0.03, 1.12, 0], fov: 33 }], [17.7, { from: [0.62, 1.26, 3.05], to: [0.0, 1.13, 0], fov: 33 }, glide]]) };
   } else if (t < 28.8) {
     // a night passes in the window: first light, day's end, night again
     const lin = (x: number) => clamp(x);
@@ -240,34 +282,36 @@ export const stateAt = (t: number): State => {
         [23.14, { from: [-1.35, 1.5, 6.95], to: [0.0, 1.12, 0], fov: 33 }, glide],
         [24.1, { from: [-3.5, 1.65, 8.5], to: [-0.12, 1.08, 0], fov: 33 }, out],
         [25.88, { from: [-3.8, 1.66, 8.4], to: [-0.12, 1.08, 0], fov: 33 }, glide],
-        [26.9, { from: [-6.7, 1.95, 8.9], to: [0.1, 1.02, 0], fov: 33 }, out],
-        [29.4, { from: [-7.15, 1.98, 8.35], to: [0.1, 1.02, 0], fov: 33 }, glide],
+        [26.9, { from: [-6.7, 1.95, 8.95], to: [-0.16, 1.02, 0], fov: 33 }, out],
+        [29.4, { from: [-8.5, 2.05, 7.85], to: [0.02, 1.0, 0], fov: 33 }, glide],
       ]),
     };
+    if (t >= 22.02 && t < 23.08) s.cam = path(c, [[21.8, { from: [yx + 0.66, 1.24, 2.4], to: [yx - 0.0, 1.05, 0], fov: 33, aperture: 0.03 }], [23.3, { from: [yx + 0.46, 1.22, 2.05], to: [yx + 0.0, 1.06, 0], fov: 33, aperture: 0.03 }, glide]]);
+    if (t >= 24.62 && t < 25.82) s.cam = path(c, [[24.4, { from: [tx - 0.75, 1.26, 2.4], to: [tx - 0.08, 1.07, 0], fov: 33, aperture: 0.03 }], [26.0, { from: [tx - 0.5, 1.23, 2.02], to: [tx - 0.05, 1.08, 0], fov: 33, aperture: 0.03 }, glide]]);
   } else if (t < 32.0) {
-    const run = K(t, [[29.05, 0.015], [31.3, 1]]);
-    const go = K(t, [[28.6, 0], [31.55, 1]]);
+    const run = K(c, [[29.05, 0.015], [31.3, 1]]);
+    const go = K(c, [[28.6, 0], [31.55, 1]]);
     const cx = mix(tx - 0.04, yx + 0.16, go);
     s = { ...s, windowX: -1.7, frameX: photo, lamp: 0.78, key: 0.85, sky: 0.8, dome: 0.58, phone: { light: 1.1 }, tape: run, cam: { from: [cx * 0.9 + 0.25, 1.24, 2.35], to: [cx, 0.6, 0.2], fov: 33, focus: 2.35, aperture: 0.03 } };
   } else if (t < 35.05) {
-    s = { ...s, windowX: -1.7, frameX: photo, lamp: 0.72, key: 0.75, sky: 0.8, dome: 0.52, phone: { light: 1 }, tape: 1, cam: path(t, [[31.4, { from: [tx - 1.05, 1.36, 3.35], to: [tx - 0.12, 1.06, 0], fov: 33 }], [35.6, { from: [tx - 0.72, 1.28, 2.75], to: [tx - 0.05, 1.08, 0], fov: 33 }, glide]]) };
+    s = { ...s, windowX: -1.7, frameX: photo, lamp: 0.72, key: 0.75, sky: 0.8, dome: 0.52, phone: { light: 1 }, tape: 1, cam: path(c, [[31.4, { from: [tx - 1.05, 1.36, 3.35], to: [tx - 0.12, 1.06, 0], fov: 33 }], [35.6, { from: [tx - 0.72, 1.28, 2.75], to: [tx - 0.05, 1.08, 0], fov: 33 }, glide]]) };
   } else if (t < 37.35) {
-    const from: V3 = [tx + K(t, [[34.6, 2.75], [37.9, 2.5, glide]]), 1.46, 1.5];
+    const from: V3 = [tx + K(c, [[34.6, 2.85], [37.9, 2.4, glide]]), 1.46, 1.5];
     s = { ...s, sideWall: true, windowX: yx - 0.1, frameX: photo, lamp: 0.75, key: 0.5, halo: 0.5, sky: 0.85, dome: 0.52, phone: { light: 1.3 }, cam: { from, to: aim(from, [tx, 1.05, 0.05], [yx, 0.98, 0.05], 0.5), fov: 49, focus: 3.2, aperture: 0.012 } };
   } else if (t < 42.2) {
     const beat = t < 37.55 ? 0 : at(t, 37.55, 0.18, out) * (0.42 + 0.58 * Math.pow(Math.max(0, Math.sin(((t - 37.55) / 0.86) * Math.PI)), 6) + 0.3 * Math.pow(Math.max(0, Math.sin(((t - 37.77) / 0.86) * Math.PI)), 8));
     const k = at(t, 38.95, 0.7, out) * (1 - at(t, 41.75, 0.45));
     s = { ...s, windowX: -3.2, frameX: tx - 0.9, lamp: 0.55, key: 0.42, sky: 0.95, dome: 0.48, heart: beat, heartAge: t - 37.55, ring: { k, rot: 2.1 - (t - 38.95) * 1.02 }, cam: path(t, [[37.1, { from: [tx - 0.18, 1.14, 1.95], to: [tx, 1.0, 0.05], fov: 33, aperture: 0.02 }], [38.75, { from: [tx - 0.14, 1.2, 2.05], to: [tx, 1.08, 0.05], fov: 33, aperture: 0.02 }, glide], [39.8, { from: [tx - 0.05, 1.3, 3.5], to: [tx, 1.14, 0], fov: 33, aperture: 0.02 }], [43, { from: [tx + 0.12, 1.27, 3.2], to: [tx, 1.14, 0], fov: 33, aperture: 0.02 }, glide]]) };
   } else if (t < 47.3) {
-    s = { ...s, windowX: -3.4, frameX: tx - 0.62, lamp: K(t, [[43.4, 0.82], [43.9, 0.64], [44.5, 0.64], [45.0, 0.47], [46.0, 0.47], [46.6, 0.3]]), key: K(t, [[43.4, 0.72], [43.9, 0.58], [44.5, 0.58], [45.0, 0.45], [46.0, 0.45], [46.6, 0.32]]), sky: 0.9, dome: 0.46, mug: { hand: 'R' }, cam: path(t, [[41.8, { from: [tx - 0.95, 1.34, 3.35], to: [tx - 0.12, 1.02, 0], fov: 33 }], [47.9, { from: [tx - 0.55, 1.26, 2.75], to: [tx - 0.02, 1.02, 0], fov: 33 }, glide]]) };
+    s = { ...s, windowX: -3.4, frameX: tx - 0.62, lamp: K(t, [[43.4, 0.82], [43.9, 0.64], [44.5, 0.64], [45.0, 0.47], [46.0, 0.47], [46.6, 0.3]]), key: K(t, [[43.4, 0.72], [43.9, 0.58], [44.5, 0.58], [45.0, 0.45], [46.0, 0.45], [46.6, 0.32]]), sky: 0.9, dome: 0.46, mug: { hand: 'R' }, cam: t < 43.8 ? path(c, [[42.0, { from: [tx - 1.05, 1.36, 3.7], to: [tx - 0.16, 1.02, 0], fov: 33 }], [44.0, { from: [tx - 0.95, 1.34, 3.4], to: [tx - 0.13, 1.02, 0], fov: 33 }, glide]]) : t < 44.84 ? path(c, [[43.6, { from: [tx - 0.8, 1.3, 2.85], to: [tx - 0.08, 1.03, 0], fov: 33 }], [45.0, { from: [tx - 0.72, 1.29, 2.62], to: [tx - 0.07, 1.03, 0], fov: 33 }, glide]]) : path(c, [[44.6, { from: [tx - 0.52, 1.24, 2.15], to: [tx - 0.03, 1.05, 0], fov: 33, aperture: 0.03 }], [47.6, { from: [tx - 0.34, 1.2, 1.82], to: [tx - 0.01, 1.05, 0], fov: 33, aperture: 0.03 }, glide]]) };
   } else if (t < 52.2) {
-    const from: V3 = [tx + K(t, [[46.9, 3.0], [52.7, 3.5, glide]]), 1.48, K(t, [[46.9, 1.3], [52.7, 1.42, glide]])];
+    const from: V3 = [tx + K(c, [[46.9, 2.6], [52.7, 3.8, glide]]), 1.48, K(c, [[46.9, 1.28], [52.7, 1.44, glide]])];
     s = { ...s, sideWall: true, windowX: yx + 0.1, frameX: undefined, lamp: 0.62, key: 0.3, halo: 0.9, sky: 0.9, dome: 0.48, phone: { light: 1.7 }, cam: { from, to: aim(from, [tx, 1.05, 0.05], [yx, 1.0, 0.05], 0.44), fov: 46, focus: 3.5, aperture: 0.01 } };
   } else if (t < 57.0) {
-    s = { ...s, windowX: -2.1, frameX: 1.2, lamp: 1.6, halo: 2.3, key: K(t, [[53.5, 0.34], [55, 0.16]]), sky: 0.86, dome: 0.45, phone: { light: K(t, [[52.2, 0.6], [55, 0.95]]) }, cam: path(t, [[51.9, { from: [-5.55, 1.24, 1.62], to: [-4.3, 1.1, 0.02], fov: 36, focus: 2.0, aperture: 0.02 }], [53.55, { from: [-5.68, 1.25, 1.62], to: [-4.28, 1.09, 0.02], fov: 36, focus: 2.05, aperture: 0.02 }, glide], [55.2, { from: [-7.45, 1.5, 1.66], to: [-1.75, 1.04, -0.12], fov: 52, focus: 3.7, aperture: 0.01 }], [57.6, { from: [-7.7, 1.56, 1.72], to: [-1.75, 1.05, -0.12], fov: 52, focus: 3.8, aperture: 0.01 }, glide]]) };
+    s = { ...s, windowX: -2.1, frameX: 1.2, lamp: 1.6, halo: 2.3, key: K(t, [[53.5, 0.34], [55, 0.16]]), sky: 0.86, dome: 0.45, phone: { light: K(t, [[52.2, 0.6], [55, 0.95]]) }, cam: path(t, [[51.9, { from: [-5.55, 1.24, 1.62], to: [-4.3, 1.1, 0.02], fov: 36, focus: 2.0, aperture: 0.02 }], [53.55, { from: [-5.68, 1.25, 1.62], to: [-4.28, 1.09, 0.02], fov: 36, focus: 2.05, aperture: 0.02 }, glide], [55.2, { from: [-7.45, 1.5, 1.66], to: [-1.75, 1.04, -0.12], fov: 52, focus: 3.7, aperture: 0.01 }], [57.6, { from: [-8.0, 1.62, 1.86], to: [-1.75, 1.05, -0.12], fov: 52, focus: 3.9, aperture: 0.01 }, glide]]) };
   } else if (t < 60.95) {
     const ten = at(t, 59.45, 0.95);
-    s = { ...s, windowX: -2.1, frameX: undefined, lamp: 0.85, key: 0.5, halo: 0.5, sky: 0.75, dome: 0.52, clock: { x: tx - 0.66, y: 1.98, min: 10 * ten, ten }, shelfX: tx + 1.1, cam: path(t, [[56.5, { from: [tx - 0.62, 1.5, 4.5], to: [tx - 0.26, 1.4, 0], fov: 33 }], [61.4, { from: [tx - 0.6, 1.52, 3.9], to: [tx - 0.32, 1.46, 0], fov: 33 }, glide]]) };
+    s = { ...s, windowX: -2.1, frameX: undefined, lamp: 0.85, key: 0.5, halo: 0.5, sky: 0.75, dome: 0.52, clock: { x: tx - 0.66, y: 1.98, min: 10 * ten, ten }, shelfX: tx + 1.1, cam: path(c, [[56.5, { from: [tx - 0.62, 1.5, 4.5], to: [tx - 0.26, 1.4, 0], fov: 33 }], [61.4, { from: [tx - 0.6, 1.52, 3.9], to: [tx - 0.32, 1.46, 0], fov: 33 }, glide]]) };
   } else if (t < 62.75) {
     const p = at(t, 60.86, 0.82);
     const d = t - 61.62;
@@ -283,15 +327,17 @@ export const stateAt = (t: number): State => {
     const n = Math.sin(-0.35);
     const grip: V3 = [g[0] * c - g[2] * n + 0.01, g[1] + mix(0.0, 0.058, p), g[0] * n + g[2] * c + mix(-0.05, 0.005, p)];
     s.you.handR = [mix(-0.3, grip[0], hp), mix(0.24, grip[1], hp), mix(0.26, grip[2], hp)];
+  } else if (t < 66.0) {
+    s = { ...s, windowX: -4.55, lamp: 1.2, key: K(t, [[62.75, 0.5], [64.3, 0.85]]), sky: 0.75, dome: 0.56, phone: { at: [-5.17, 0.5225, 0.13], rot: [Math.PI / 2, -0.35, 0], light: 0 }, cam: path(c, [[62.3, { from: [-3.1, 1.36, 3.2], to: [-4.28, 1.06, 0], fov: 33 }], [68.1, { from: [-3.2, 1.28, 2.45], to: [-4.24, 1.1, 0], fov: 33 }, glide]]) };
   } else if (t < 67.6) {
-    s = { ...s, windowX: -4.55, lamp: 1.2, key: K(t, [[62.75, 0.5], [64.3, 0.85]]), sky: 0.75, dome: 0.56, phone: { at: [-5.17, 0.5225, 0.13], rot: [Math.PI / 2, -0.35, 0], light: 0 }, cam: path(t, [[62.3, { from: [-3.1, 1.36, 3.2], to: [-4.28, 1.06, 0], fov: 33 }], [68.1, { from: [-3.2, 1.28, 2.45], to: [-4.24, 1.1, 0], fov: 33 }, glide]]) };
+    s = { ...s, windowX: -2.1, frameX: tx - 0.72, lamp: K(t, [[66.05, 0.45], [67.1, 1.12]]), key: K(t, [[66.05, 0.4], [67.1, 0.95]]), sky: 0.75, dome: K(t, [[66.05, 0.48], [67.1, 0.6]]), cam: path(c, [[65.8, { from: [tx - 0.72, 1.28, 2.75], to: [tx - 0.08, 1.06, 0], fov: 33, aperture: 0.03 }], [67.9, { from: [tx - 0.44, 1.23, 2.05], to: [tx - 0.04, 1.08, 0], fov: 33, aperture: 0.03 }, glide]]) };
   } else if (t < 72.55) {
     const w = at(t, 69.2, 1.5);
     const turnIn = at(t, 70.3, 1.9);
     const from: V3 = [yx - mix(3.15, 2.75, at(t, 67.2, 3.4)), 1.5, 1.74];
     s = { ...s, windowX: mix(-2.1, -0.5, at(t, PULL, HIT - PULL, (x) => Math.pow(clamp(x), 2.5))), frameX: len > 3 ? 1.2 * (len / 9.4) : undefined, lamp: mix(1.6, 1.12, w), halo: mix(2.1, 0, w), key: mix(0.32, 1.05, w), sky: mix(0.85, 0.45, w), dome: mix(0.48, 0.66, w), phone: { at: [-half - 0.47, 0.5225, 0.13], rot: [Math.PI / 2, -0.35, 0], light: 0 }, cam: cm({ from, to: aim(from, [yx, 1.08, 0.05], [tx, 1.08, 0.05], 0.48), fov: mix(52, 40, at(t, 69.4, 1.3)), focus: 3.5, aperture: 0.01 }, { from: [-1.0, 1.38, 5.0], to: [0.0, 1.13, 0], fov: 33, focus: 5.0, aperture: 0.025 }, turnIn) };
   } else {
-    s = { ...s, windowX: -0.5, frameX: undefined, lamp: 1.12, key: 1.08, sky: 0.42, dome: 0.67, phone: { at: [-half - 0.47, 0.5225, 0.13], rot: [Math.PI / 2, -0.35, 0], light: 0 }, cam: path(t, [[72.0, { from: [-0.42, 1.34, 5.35], to: [0.02, 1.13, 0], fov: 32, aperture: 0.03 }], [80.5, { from: [0.12, 1.24, 3.95], to: [0.0, 1.12, 0], fov: 32, aperture: 0.03 }, (p) => 1 - Math.pow(1 - clamp(p), 1.7)]]) };
+    s = { ...s, windowX: -0.5, frameX: undefined, lamp: 1.12, key: 1.08, sky: 0.42, dome: 0.67, phone: { at: [-half - 0.47, 0.5225, 0.13], rot: [Math.PI / 2, -0.35, 0], light: 0 }, cam: path(c, [[72.0, { from: [-0.42, 1.34, 5.35], to: [0.02, 1.13, 0], fov: 32, aperture: 0.03 }], [80.5, { from: [0.12, 1.24, 3.95], to: [0.0, 1.12, 0], fov: 32, aperture: 0.03 }, (p) => 1 - Math.pow(1 - clamp(p), 1.7)]]) };
   }
   return s;
 };
